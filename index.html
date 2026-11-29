@@ -5875,7 +5875,7 @@ function calScreen(){
  * The manager then assigns workers: 'assign-irrigation' starts Irrigation sessions through the same path as start-sessions.
  * Crops with no irrigation profile are listed, never guessed. */
 const IRR_ST={OVERDUE:['Overdue','#B3261E'],DUE:['Due today','#C77700'],UPCOMING:['Upcoming','#6B6B5E'],ASSIGNED:['Assigned','#3A78C9'],IN_PROGRESS:['In progress','#2E7D32'],COMPLETED:['Done','#5B3F8C']};
-const irr={view:'month',dayWorkers:[],dayMode:'',data:null,busy:false,error:null,month:null,day:null,loaded:null,pick:{},workers:null,sending:false,zoneNeed:{}};
+const irr={view:'month',dayWorkers:[],dayMode:'',data:null,busy:false,error:null,month:null,day:null,loaded:null,pick:{},workers:null,sending:false,zoneNeed:{},wdash:null,wbusy:false,wErr:null,wFilter:'all'};
 /* OPERATING MODE (MODE_A whole-zone | MODE_B individual-bed): the manager must pick one explicitly for every irrigation assignment.
  * No default, never inferred from bed count or anything else — both radios start unchecked (irrSel / irr.dayMode init to ''). */
 function irrSetMode(i,mode){ const it=irrDayItems()[i]; if(!it) return; irrSel(it).mode=mode; render(); }
@@ -5953,22 +5953,11 @@ function irrDayItems(){ return ((irr.data&&irr.data.items)||[]).filter(x=>x.date
 /* ZONE_UNVERIFIED on the irrigation calendar. irr.zoneNeed[cohort|date] = {code, message, beds}: the beds the server refused, so the card can ask a manager for a
  * reason. The reason (ui.zoneReasons['irr:'+key]) goes out only when every ticked bed is one of those beds. Nothing here changes a bed's zone. */
 function irrZoneTrack(key,beds,res,err){
-  irr.zoneFlag=irr.zoneFlag||{}; delete irr.zoneFlag[key];
-  let flag=null;
-  if(err){ if(zoneFlagOf(err)) flag={ message:err.message, beds:beds.slice() }; }
-  else{ const inc=((res&&res.failed)||[]).map(x=>({bedId:x.bedId,d:(x.detail&&typeof x.detail==='object')?x.detail:{errorCode:x.detail}})).filter(x=>zoneFlagOf(x.d));
-    if(inc.length) flag={ message:inc[0].d.message, beds:inc.map(x=>x.bedId) }; }
-  if(flag){ irr.zoneFlag[key]=flag; delete irr.zoneNeed[key]; if(ui.zoneReasons) delete ui.zoneReasons['irr:'+key]; return false; }
-  let need=null;
-  if(err){ if(!zoneOvAsk(err)) return false; need={ code:err.code, message:plainMsg_(err.message), beds:beds.slice() }; }
-  else{ const zf=((res&&res.failed)||[]).map(x=>({bedId:x.bedId,d:(x.detail&&typeof x.detail==='object')?x.detail:{errorCode:x.detail}})).filter(x=>zoneOvAsk(x.d));
-    if(zf.length) need={ code:zf[0].d.errorCode, message:plainMsg_(zf[0].d.message)||'This bed has no verified irrigation zone yet.', beds:zf.map(x=>x.bedId) }; }
-  if(need&&zoneOvCan()){ irr.zoneNeed[key]=need; return true; }
-  delete irr.zoneNeed[key]; if(ui.zoneReasons) delete ui.zoneReasons['irr:'+key];
+  // Physical zone verification is NOT an irrigation assignment gate. Assignment is governed by the planned zone and the
+  // server-side authorization / bed-flow rules. Nothing is held here; the server's own refusals are shown as they arrive.
   return false;
 }
-function irrZonePayload(key,beds){ const n=irr.zoneNeed[key]; return n&&beds.length&&beds.every(b=>n.beds.includes(b))?zoneOvPayload('irr:'+key):{}; }
-function irrAssignZone(i){ const it=irrDayItems()[i]; if(!it) return; if(!zoneOvGet('irr:'+it.cohortId+'|'+it.date)){ toast('Enter a reason to assign a bed whose zone is not verified.'); return; } return irrAssign(i); }
+function irrZonePayload(key,beds){ return {}; }   // no zone-override reason is sent for irrigation (the server does not use one)
 async function irrAssign(i){
   const it=irrDayItems()[i]; if(!it||irr.sending) return; const s=irrSel(it), key=it.cohortId+'|'+it.date;
   if(!s.beds.length){ toast('Choose at least one bed.'); return; }
@@ -5977,15 +5966,15 @@ async function irrAssign(i){
   irr.sending=true; render();
   try{ const r=await apiCall('assign-irrigation',Object.assign({cohortId:it.cohortId,date:it.date,bedIds:s.beds,workerIds:s.workers,operatingMode:s.mode},irrZonePayload(key,s.beds)),60000);
     const hold=irrZoneTrack(key,s.beds,r);
-    const irrMsg=(r.created?`Irrigation assigned: ${r.created} task${r.created===1?'':'s'}.`+(r.failed&&r.failed.length?` ${r.failed.length} failed.`:''):'Nothing was assigned'+(r.failed&&r.failed.length?` (${r.failed.length} failed).`:'.'))+(hold?' Some beds still need a zone override reason: add it on the card.':''), irrAdv=advisoryLines_(advisoriesOf_(r));
-    if(irrAdv.length) assignDialog(r.created?('Irrigation assigned: '+r.created+' task'+(r.created===1?'':'s')):'Nothing was assigned',[irrMsg],{ tone:r.created?'ok':'bad', advisories:irrAdv }); else toast(irrMsg,hold?6000:undefined);
+    const irrMsg=(r.created?`Irrigation assigned: ${r.created} task${r.created===1?'':'s'}.`+(r.failed&&r.failed.length?` ${r.failed.length} failed.`:''):'Nothing was assigned'+(r.failed&&r.failed.length?` (${r.failed.length} failed).`:'.'))+(hold?' Some beds still need a zone override reason: add it on the card.':''), irrAdv=advisoryLines_(advisoriesOf_(r)), irrAuth=irrAuthLines_(r);
+    if(irrAdv.length||irrAuth.length) assignDialog(r.created?('Irrigation assigned: '+r.created+' task'+(r.created===1?'':'s')):'Nothing was assigned',[irrMsg].concat(irrAuth),{ tone:r.created?'ok':'bad', advisories:irrAdv }); else toast(irrMsg,hold?6000:undefined);
     irr.sending=false; await irrLoad(true);
   }catch(err){ irr.sending=false; const hold=irrZoneTrack(key,s.beds,null,err); toast(hold?'A bed has no verified irrigation zone. Add a reason on the card to assign it anyway.':(err.message||'Could not assign irrigation.'),hold?5000:undefined); render(); }
 }
 /* Crop colour = CROP_MASTER.category (botanical family is blank for most crops, so it cannot drive colour). Status colour stays on the chip's left edge. */
 const IRR_CAT={'Warm-Season Fruiting Crops':'#C0392B','African Leafy Greens':'#2E8B57','Cool-Season Brassicas & Greens':'#3F9AA8','Cool-Season Roots':'#D98E04','Bulb Crops':'#8E6BBF','Tropical Tubers & Perennials':'#A0522D','Grain Crops':'#A89A1B','Cover Crops':'#6B8E23','Perennial Crown':'#5B7C99'};
 function irrCat(cropId){ const c=(typeof CROP_MASTER!=='undefined'?CROP_MASTER:[]).find(x=>x.id===cropId); const cat=(c&&c.category)||''; return {cat:cat||'Other',color:IRR_CAT[cat]||'#6B6B5E'}; }
-function irrSetView(v){ irr.view=v; render(); }
+function irrSetView(v){ irr.view=v; if(v==='water'&&!irr.wdash&&!irr.wbusy) { irrWaterLoad(); return; } render(); }
 function irrMatrixHTML(items,dim,t){
   const rows={}, rank=['OVERDUE','DUE','IN_PROGRESS','ASSIGNED','UPCOMING','COMPLETED'];
   items.forEach(it=>it.beds.forEach(b=>{ const r=rows[b.bedId]=rows[b.bedId]||{bed:b.bedId,crop:it.cropName,id:it.cropId,cells:{}}; const o=r.cells[it.date];
@@ -6005,12 +5994,12 @@ async function irrAssignAll(){
   if(!irr.dayMode){ toast('Choose Mode A (Whole-Zone) or Mode B (Individual Bed) first.'); return; }
   const nb=jobs.reduce((n,j)=>n+j.beds.length,0);
   if(!confirm('Assign irrigation on '+irr.day+' for '+jobs.length+' cohort'+(jobs.length===1?'':'s')+' ('+nb+' bed'+(nb===1?'':'s')+')?')) return;
-  irr.sending=true; render(); let made=0, bad=0, hold=0, advAll=[];
+  irr.sending=true; render(); let made=0, bad=0, hold=0, advAll=[], authAll=[];
   for(const j of jobs){ const key=j.it.cohortId+'|'+j.it.date;
-    try{ const r=await apiCall('assign-irrigation',Object.assign({cohortId:j.it.cohortId,date:j.it.date,bedIds:j.beds,workerIds:irr.dayWorkers,operatingMode:irr.dayMode},irrZonePayload(key,j.beds)),60000); made+=r.created||0; bad+=(r.failed||[]).length; advAll=advAll.concat(advisoriesOf_(r)); if(irrZoneTrack(key,j.beds,r)) hold++; }
+    try{ const r=await apiCall('assign-irrigation',Object.assign({cohortId:j.it.cohortId,date:j.it.date,bedIds:j.beds,workerIds:irr.dayWorkers,operatingMode:irr.dayMode},irrZonePayload(key,j.beds)),60000); made+=r.created||0; bad+=(r.failed||[]).length; advAll=advAll.concat(advisoriesOf_(r)); authAll=authAll.concat(irrAuthLines_(r)); if(irrZoneTrack(key,j.beds,r)) hold++; }
     catch(e){ bad+=j.beds.length; if(irrZoneTrack(key,j.beds,null,e)) hold++; } }
   irr.sending=false; const allMsg='Irrigation assigned: '+made+' task'+(made===1?'':'s')+(bad?'. '+bad+' failed.':'.')+(hold?' '+hold+' cohort'+(hold===1?'':'s')+' need a zone override reason: add it on the card.':''), allAdv=advisoryLines_(advAll);
-  if(allAdv.length) assignDialog('Irrigation assigned: '+made+' task'+(made===1?'':'s'),[allMsg],{ tone:made?'ok':'bad', advisories:allAdv }); else toast(allMsg,hold?6000:undefined); await irrLoad(true);
+  if(allAdv.length||authAll.length) assignDialog('Irrigation assigned: '+made+' task'+(made===1?'':'s'),[allMsg].concat(authAll),{ tone:made?'ok':'bad', advisories:allAdv }); else toast(allMsg,hold?6000:undefined); await irrLoad(true);
 }
 function irrAllPanel(items){
   const its=items.filter(it=>irrItemOpen(it)&&it.beds.some(irrAssignable)); if(!its.length) return '';
@@ -6039,22 +6028,85 @@ function irrCardHTML(it,i){
   const fmt=n=>n==null?'—':Number(n).toLocaleString('en-US');
   const beds=it.beds.map(b=>{ const a=irrItemOpen(it)&&irrAssignable(b), x=IRR_ST[b.status];
     return `<label class="irr-bed">${a?`<input type="checkbox" ${sel.beds.includes(b.bedId)?'checked':''} onchange="irrToggle(${i},'beds','${esc(b.bedId)}')">`:''}<b>${esc(b.bedId)}</b>${a?irrReadyChip_(b.bedId):''}${b.plan&&b.plan.displaced?bedStickers({plan:b.plan},''):''}${b.zoneId?`<span class="irr-z">${esc(b.zoneId.replace('IRR-',''))}${b.shiftWindow?' · shift '+esc(b.shiftWindow):''}</span>`:''}${(b.gallons!=null||b.minutes!=null)?`<span class="irr-z">${b.gallons!=null?fmt(b.gallons)+' gal':''}${b.gallons!=null&&b.minutes!=null?' · ':''}${b.minutes!=null?b.minutes+' min':''}</span>`:''}<span class="irr-st" style="--c:${x[1]}">${x[0]}${b.workerName?' · '+esc(b.workerName):''}</span></label>`; }).join('');
-  const zk=it.cohortId+'|'+it.date, zn=irr.zoneNeed&&irr.zoneNeed[zk];
-  const zflag=(irr.zoneFlag&&irr.zoneFlag[zk])?zoneFlagBox_(irr.zoneFlag[zk].message,irr.zoneFlag[zk].beds):'';
-  const zbox=(zn&&canAssign)?`<div class="pw-box warn"><div class="pw-t">${zn.code==='OVERRIDE_LOG_FAILED'?'Zone override was not recorded':'Irrigation zone not verified'}</div><div>${esc(zn.message||'')}</div>${(zn.beds||[]).length?`<div>Beds: ${esc(zn.beds.join(', '))}</div>`:''}
-     <div class="pw-why">A manager or founder can assign it anyway. Write why; the override is logged under your name and the bed's zone stays blank.</div>
-     <textarea placeholder="Reason for assigning irrigation before the zone is verified (required)" maxlength="300" oninput="zoneOvSet('irr:${esc(zk)}',this.value)">${esc((ui.zoneReasons||{})['irr:'+zk]||'')}</textarea>
-     <button class="btn btn-danger" style="width:auto;margin:6px 0 0" onclick="irrAssignZone(${i})">Assign anyway with reason</button></div>`:'';
+  const zk=it.cohortId+'|'+it.date;
   // Mode A/B: required before this card can be assigned. No default - both radios start unchecked (sel.mode starts '').
   const modeClash=irrModeZoneClash_(sel.mode,sel.beds.map(id=>{ const zmap=irrBedZoneMap_(it); return [id,zmap[id]]; }));
   const modeBlock=canAssign?`${irrModeRadios_(zk,sel.mode,'irrSetMode.bind(null,'+i+')',irrModeAGate_(sel.beds))}${irrModeWarnBox_(modeClash)}`:'';
   const ws=canAssign?`<div class="irr-w">${workers.length?workers.map(w=>`<label class="irr-chip"><input type="checkbox" ${sel.workers.includes(w.id)?'checked':''} onchange="irrToggle(${i},'workers','${esc(w.id)}')">${esc(w.name||w.id)}</label>`).join(''):'<span class="note">Loading workers…</span>'}</div>
-     ${modeBlock}${zflag}${zbox}<button class="btn" style="width:auto;margin:8px 0 0" ${irr.sending||!sel.mode?'disabled':''} onclick="irrAssign(${i})">${irr.sending?'Assigning…':'Assign irrigation'}</button>`:'';
+     ${modeBlock}<button class="btn" style="width:auto;margin:8px 0 0" ${irr.sending||!sel.mode?'disabled':''} onclick="irrAssign(${i})">${irr.sending?'Assigning…':'Assign irrigation'}</button>`:'';
   return `<div class="cal-item" style="--c:${c[1]}"><div class="kind">${c[0]} · irrigation ${it.seq} of ${it.of}</div><div class="nm">${esc(it.cropName)} <span style="font-weight:600;color:var(--ink-soft)">${esc(it.cohortId)}</span></div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin:4px 0" title="Water depth, Kc, MAD and stage days follow the Active cohort and its verified DOB. The Plan sticker is for review only.">${bedStickers({shortfall:it.shortfall,plantingDate:it.plantingDate},it.cohortId)}</div>
     <div class="sb">Day ${it.dayAfterPlanting} after verified planting (${calFull(it.plantingDate)})${it.depthInches!=null?` · ${it.depthInches} in`:''}${it.reducedDepth?' · <b>reduced depth (pre-harvest dry-down)</b>':''}</div>
     ${irrWaterHTML(it)}${it.assignable===false?`<div class="irr-al">${esc(it.blockedReason||'Irrigation is closed for this cohort.')} It can no longer be assigned.</div>`:''}
     <div class="irr-beds">${beds}</div>${ws}</div>`;
+}
+/* ============================== AUTHORIZATION + WATER MONITOR (VPOS-IRR-SPEC-3.0) ==============================
+ * Every figure here is the server's. assign-irrigation returns the authorization per bed; get-irrigation-water-dashboard returns the
+ * water rows. Nothing is calculated in the browser. Labor time and hydraulic runtime are separate. Inspection lives in the activity notes. */
+function irrAuthLines_(r){
+  const out=[], n=v=>v==null?'—':Number(v).toLocaleString('en-US');
+  ((r&&r.authorization)||[]).forEach(a=>{
+    out.push(`${a.bedId}: ${n(a.minutes)} min${a.gallons!=null?' · '+n(a.gallons)+' gal':''} (${a.basis||'authorized'}${(a.flags&&a.flags.length)?'; '+a.flags.join(', '):''})`);
+  });
+  ((r&&r.failed)||[]).forEach(f=>{
+    const d=typeof f.detail==='string'?f.detail:((f.detail&&(f.detail.message||f.detail.errorCode))||'');
+    out.push(`${f.bedId||''} not assigned${d?': '+d:''}`);
+  });
+  return out;
+}
+const IRR_WF_=[
+  ['all','All',()=>true],
+  ['notStarted','Water not started',r=>r.sessionStatus!=='COMPLETED'&&!!r.operatingMode&&r.waterFlowStatus==='NOT_STARTED'],
+  ['flowing','Water flowing',r=>r.waterFlowStatus==='FLOWING'&&!r.cutoffOverdue],
+  ['cutoffPassed','Cutoff passed',r=>!!r.cutoffOverdue],
+  ['reported','Closure reported by worker',r=>!!r.physicalClosureConfirmedAt&&r.closureVerification!=='INDEPENDENTLY_VERIFIED'],
+  ['confirmed','Closure confirmed (equipment)',r=>r.closureVerification==='INDEPENDENTLY_VERIFIED'],
+  ['awaiting','Closure outstanding',r=>!!r.closureOutstanding],
+  ['overrun','Overrun',r=>!!r.overrunFlag],
+  ['legacy','Legacy (no water timer)',r=>!r.operatingMode],
+  ['completed','Completed',r=>r.sessionStatus==='COMPLETED']
+];
+async function irrWaterLoad(){
+  irr.wbusy=true; irr.wErr=null; render();
+  try{ irr.wdash=await apiCall('get-irrigation-water-dashboard',{sinceDays:14},60000); }
+  catch(e){ irr.wErr=e.message||'Could not load the water monitor.'; }
+  irr.wbusy=false; render();
+}
+function irrWaterFilter(k){ irr.wFilter=k; render(); }
+const irrWName_=id=>{ const w=(irr.workers||[]).find(x=>x.id===id); return w?(w.name||id):(id||''); };
+const irrWT_=iso=>{ if(!iso) return '—'; const t=Date.parse(iso); return isNaN(t)?'—':new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}); };
+const irrWN_=v=>(v===''||v==null||isNaN(Number(v)))?'—':String(Math.round(Number(v)*10)/10);
+function irrWaterLabel_(r){
+  if(!r.operatingMode) return 'Legacy run · no water timer';
+  if(r.waterFlowStatus==='CLOSED') return r.closureVerification==='INDEPENDENTLY_VERIFIED'?'Closure confirmed (equipment)':'Closure reported by worker';
+  if(r.sessionStatus==='COMPLETED') return 'Completed';
+  if(r.waterFlowStatus==='NOT_STARTED') return 'Water not started';
+  if(r.waterFlowStatus==='FLOWING') return r.cutoffOverdue?'Cutoff passed · closure outstanding':'Water flowing';
+  return r.waterFlowStatus||'—';
+}
+function irrWaterMonitorHTML(){
+  if(irr.wbusy&&!irr.wdash) return '<div class="card">Loading water monitor…</div>';
+  if(irr.wErr&&!irr.wdash) return `<div class="card">${esc(irr.wErr)}<br><button class="btn btn-outline" style="width:auto;margin-top:8px" onclick="irrWaterLoad()">Retry</button></div>`;
+  if(!irr.wdash) return '<div class="card">Open this tab to load the water monitor.</div>';
+  const rows=irr.wdash.rows||[];
+  const cur=IRR_WF_.find(f=>f[0]===irr.wFilter)||IRR_WF_[0];
+  const chips=IRR_WF_.map(([k,l,fn])=>`<button class="btn btn-outline" style="width:auto;margin:0 6px 6px 0;${irr.wFilter===k?'font-weight:800;':''}" onclick="irrWaterFilter('${k}')">${esc(l)} (${rows.filter(fn).length})</button>`).join('');
+  const list=rows.filter(cur[2]);
+  const rowHtml=r=>{
+    const closed=!!r.physicalClosureConfirmedAt;
+    const indep=r.closureVerification==='INDEPENDENTLY_VERIFIED';
+    const closeTxt=!closed?'':(indep?`Closure confirmed by equipment ${irrWT_(r.physicalClosureConfirmedAt)}`:`Closure reported by worker ${irrWT_(r.physicalClosureConfirmedAt)} (not sensor-verified)`);
+    return `<div class="card" style="margin:6px 0;${r.cutoffOverdue?'border-left:6px solid #B3261E;':''}">
+    <div><b>${esc(r.bedId||'')}</b> · ${esc(irrWName_(r.workerId))} · ${esc(r.operatingMode==='MODE_B'?'MODE_B individual bed':(r.operatingMode==='MODE_A'?'MODE_A whole zone':'no mode (legacy)'))}</div>
+    <div class="qsub"><b>${esc(irrWaterLabel_(r))}</b>${r.cutoffOverdue?' · <span style="color:#B3261E;font-weight:700">cutoff passed</span>':''}${r.overrunFlag?' · overrun '+esc(irrWN_(r.overrunSeconds))+' s':''} · activity ${esc(String(r.sessionStatus||'').toLowerCase())}</div>
+    <div class="qsub">Labor ${esc(irrWN_(r.workerLaborMinutes))} min (worker activity) · Hydraulic ${esc(irrWN_(r.hydraulicRuntimeMinutes))} min (water flow)</div>
+    <div class="qsub">Water started ${esc(irrWT_(r.waterFlowStartedAt))} · authorized cutoff ${esc(irrWT_(r.authorizedCutoffAt))}</div>
+    ${closed?`<div class="qsub">${esc(closeTxt)}</div>`:''}
+  </div>`;};
+  return `<div class="cal-align" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;"><span><b>${irr.wdash.overdueCutoffs||0} cutoff(s) passed · ${irr.wdash.outstandingClosures||0} closure(s) outstanding</b> · last 14 days${irr.wbusy?' · updating…':''}</span><button class="btn btn-outline" style="width:auto;margin:0" ${irr.wbusy?'disabled':''} onclick="irrWaterLoad()">Refresh</button></div>
+    <div style="margin:8px 0;">${chips}</div>
+    <div class="cal-note">Closure times are reported by the worker unless marked equipment-confirmed; no flow meter is connected yet, so gallons and continued flow are not measured. Authorized minutes are not in this response. Inspection results are saved in the activity notes.</div>
+    ${list.length?list.map(rowHtml).join(''):'<div class="card">No irrigation runs match this filter in the last 14 days.</div>'}`;
 }
 function irrScreen(){
   if(!irr.data&&!irr.busy&&!irr.error) irrLoad();
@@ -6081,9 +6133,9 @@ function irrScreen(){
   const leg=Object.values(IRR_ST).map(([l,c])=>`<span><i style="background:${c}"></i>${l}</span>`).join('');
   return shell(`<div class="cal-cards">${cards}</div>${empty}${ns}${etBan}${wnHTML}<div class="cal-legend" style="margin-bottom:10px">${leg}</div>
   <div class="cal-nav"><button onclick="irrNav(-1)" aria-label="Previous month">‹</button><div class="ttl"><b onclick="mpToggle('irr','${irr.month}')" style="cursor:pointer;" title="Pick a month">${mname} \u25BE</b><span>${items.length} irrigation${items.length===1?'':'s'} scheduled${irr.busy?' · updating…':''}</span></div><button onclick="irrNav(1)" aria-label="Next month">›</button><button onclick="mpToggle('irr','${irr.month}')">Month \u25BE</button><button onclick="irrGoToday()">Today</button></div>${mpPanel('irr',irr.month)}
-  <div class="irr-tabs seg"><button class="${irr.view==='month'?'active':''}" onclick="irrSetView('month')">Calendar month</button><button class="${irr.view==='matrix'?'active':''}" onclick="irrSetView('matrix')">Bed matrix</button></div>
+  <div class="irr-tabs seg"><button class="${irr.view==='month'?'active':''}" onclick="irrSetView('month')">Calendar month</button><button class="${irr.view==='matrix'?'active':''}" onclick="irrSetView('matrix')">Bed matrix</button><button class="${irr.view==='water'?'active':''}" onclick="irrSetView('water')">Water monitor</button></div>
   <div class="irr-key">${Array.from(new Set(items.map(x=>irrCat(x.cropId).cat))).sort().map(c=>`<span><i style="background:${IRR_CAT[c]||'#6B6B5E'}"></i>${esc(c)}</span>`).join('')}</div>
-  ${irr.view==='matrix'?irrMatrixHTML(items,dim,t):`<div class="cal-grid">${cells}</div>`}${dayBody}
+  ${irr.view==='water'?irrWaterMonitorHTML():(irr.view==='matrix'?irrMatrixHTML(items,dim,t):`<div class="cal-grid">${cells}</div>`)}${irr.view==='water'?'':dayBody}
   <div class="cal-note">Schedule starts on each cohort's verified planting date and repeats at its IRRIGATION_PROFILE frequency until harvest (dry-down rules applied). Frequencies are fixed; each watering's depth follows the ET entered in IRRIGATION_ET_DAILY, shown as gallons and valve minutes. Assigning starts Irrigation tasks for the chosen beds and workers.</div>`);
 }
 
