@@ -1387,10 +1387,9 @@ function busyShow(msg){ let e=document.getElementById('vp-busy'); if(!e){ e=docu
 function busyHide(){ clearTimeout(busyShow._t); const e=document.getElementById('vp-busy'); if(e) e.style.display='none'; }
 function busyLock(on){ document.querySelectorAll('.overlay .sheet .btn').forEach(b=>{ if(on){ b.dataset.wasDis=b.disabled?'1':''; b.disabled=true; } else if(b.dataset.wasDis!==undefined){ b.disabled=b.dataset.wasDis==='1'; delete b.dataset.wasDis; } }); }
 async function startSessionFor(bedId, activity, workerId, mode){
-  if(irrIsAct_(activity) && !mode){ toast('Choose Mode A (Whole-Zone) or Mode B (Individual Bed) first.'); return; }
   if(_assignBusy) return;   /* a double-tap used to send two identical requests -> two identical Pending tasks */
   _assignBusy=true; busyShow('Assigning '+activity+'… please wait'); busyLock(true);
-  try{ const ssr=await apiCall('start-session', Object.assign({ bedId, activity, workerId }, irrIsAct_(activity)?{operatingMode:mode||''}:{}), 60000); busyShow('Assigned – refreshing…'); assignDialog('Task assigned', [activity+' for bed '+bedId+'.','Shows as Pending until the worker taps Start.'], { advisories: advisoryLines_(advisoriesOf_(ssr)) }); closeModal(); await loadToday(); }
+  try{ const ssr=await irrRuntimeCall_('start-session', { bedId, activity, workerId }, 60000); busyShow('Assigned – refreshing…'); assignDialog('Task assigned', [activity+' for bed '+bedId+'.','Shows as Pending until the worker taps Start.'], { advisories: advisoryLines_(advisoriesOf_(ssr)) }); closeModal(); await loadToday(); }
   catch(e){ toast(e.message); pselLoadFor(bedId); }
   finally{ _assignBusy=false; busyHide(); busyLock(false); }
 }
@@ -3286,11 +3285,10 @@ function dispatchModal(){
 
   </div>
   <div class="field"><label>Assign to worker</label><select id="md-worker" onchange="setDispatchWorker(this.value)"><option value="">Select a worker…</option>${state.workers.map(w=>`<option value="${esc(w.workerId)}" ${d.workerId===w.workerId?'selected':''}>${esc(w.workerId)} · ${esc(w.name)}</option>`).join('')}</select></div>
-  ${irrIsAct_(d.activity)?irrModeRadios_('dsp',d.mode||'','dispatchSetMode',irrModeAGate_([d.bedId])):''}
   ${irrIsAct_(d.activity)?irrReadyBox_(d.bedId):''}
   <p style="font-size:12px;color:var(--ink-soft);">Dispatched to the worker as Pending. Their timer starts when they tap Start.</p>
   <p style="font-size:12px;color:var(--ink-soft);">Only activities this bed's current state allows are listed.${d.hasCohort?' Post-harvest steps open after the cohort is terminated.':''}</p>
-  <button class="btn btn-primary" ${d.activity&&d.workerId&&(!irrIsAct_(d.activity)||d.mode)?'':'disabled'} onclick="startSessionFor('${esc(d.bedId)}', '${esc(d.activity||'')}', document.getElementById('md-worker').value, '${esc(d.mode||'')}')">Assign activity</button>
+  <button class="btn btn-primary" ${d.activity&&d.workerId?'':'disabled'} onclick="startSessionFor('${esc(d.bedId)}', '${esc(d.activity||'')}', document.getElementById('md-worker').value, '${esc(d.mode||'')}')">Assign activity</button>
   <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>`;
 }
 
@@ -3372,11 +3370,9 @@ function maFootHTML(){
     : `<b>${d.acts.length}</b> activit${d.acts.length===1?'y':'ies'} → <b>${c.fresh}</b> task${c.fresh===1?'':'s'} to create${c.dup?` <span style="color:var(--warn);">(${c.dup} already open on this bed, will be skipped)</span>`:''}`;
   const r=d.result, res=!r?'':`<div class="ma-res">${r.created.length?`<div>✓ ${r.created.length} task${r.created.length===1?'':'s'} assigned.</div>`:''}${r.skipped.length?`<div>${r.skipped.length} skipped (already open).</div>`:''}${r.failed.filter(f=>!zoneShownInBox_(f)).map(f=>`<div class="bad">✗ ${esc(f.activity)} → ${esc(maWName(f.workerId))}: ${esc(propErrText(f)||(f.errorCode==='PLANTING_NOT_VERIFIED'?'planting is not verified yet (verify planting first)':f.errorCode==='BED_NOT_RELEASED'?'this bed has not been released (finish the reset and Verify Bed Ready first)':f.errorCode==='WRONG_PLANTING_METHOD'?'this crop uses the other planting method (reopen the bed and assign the planting activity it offers)':f.errorCode==='PLANTING_METHOD_UNKNOWN'?'this crop has no planting method on CROP_REFERENCE yet':(f.errorCode==='NOT_MANAGER_EXECUTABLE'||f.errorCode==='NOT_WORKER_EXECUTABLE')?'that activity is switched off (Planting and Seeding are now DirectSeeding or Transplanting, chosen by the crop)':f.errorCode))}</div>`).join('')}${pwWarnHTML(r.failed,'ma')}</div>`;
   const dsHold=dsPreBlocked(d.bedId,d.acts);
-  const modeHold=d.acts.some(irrIsAct_)&&!d.mode;
-  const ok=d.acts.length&&!c.missing&&!c.fertMissing&&c.fresh>0&&!d.busy&&!dsHold&&!modeHold;
+  const ok=d.acts.length&&!c.missing&&!c.fertMissing&&c.fresh>0&&!d.busy&&!dsHold;
   const dsNote=dsHold?`<div style="font-size:12px;color:var(--warn);font-weight:600;margin:4px 0;">Direct Seeding is on hold: Pre-Seed Tillage, Bed Shaping &amp; Crown Firming and Pre-Plant Moisture Check must be verified first (see the box under Direct Seeding), or write an override reason.</div>`:'';
-  const modeNote=modeHold?`<div style="font-size:12px;color:var(--warn);font-weight:600;margin:4px 0;">Choose Mode A (Whole-Zone) or Mode B (Individual Bed) for Irrigation before assigning (see the box under Irrigation).</div>`:'';
-  return `<div class="ma-sum">${sum}</div>${dsNote}${modeNote}${res}
+  return `<div class="ma-sum">${sum}</div>${dsNote}${res}
     <div class="qbtns"><button class="btn btn-primary" ${ok?'':'disabled'} onclick="submitMultiAssign()">${d.busy?'<span class="vp-spin"></span>Assigning…':(ok?`Assign ${c.fresh} task${c.fresh===1?'':'s'}`:'Assign')}</button>
     <button class="btn btn-outline" style="width:auto;padding:11px 16px;" onclick="maClear()">Clear</button>
     <button class="btn btn-ghost" style="width:auto;padding:11px 16px;" onclick="closeModal()">Close</button></div>
@@ -3600,7 +3596,7 @@ async function submitOneWorker_(){
   d.busy=true; d.result=null; assignProgress('Assigning '+ids.length+' bed'+(ids.length===1?'':'s')+'…'); owRefresh();
   for(const bedId of ids){
     try{
-      const r=await apiCall('start-sessions',Object.assign({ bedId:bedId, assignments:[{ activity:d.activity, workerIds:[d.workerId] }], scheduledDate:d.date }, (d.zoneBeds||[]).includes(bedId)?zoneOvPayload('ow'):{}), 60000);
+      const r=await irrRuntimeCall_('start-sessions',Object.assign({ bedId:bedId, assignments:[{ activity:d.activity, workerIds:[d.workerId] }], scheduledDate:d.date }, (d.zoneBeds||[]).includes(bedId)?zoneOvPayload('ow'):{}), 60000);
       if((r.created||[]).length) out.created.push(bedId);
       out.adv=out.adv.concat(advisoriesOf_(r));
       if((r.skipped||[]).length) out.skipped.push(bedId);
@@ -3731,13 +3727,11 @@ function dsOvInput(v){ ui.mgrOvReason=v; const f=document.getElementById('ma-foo
 async function submitMultiAssign(){ return withAssignLock_(submitMultiAssign_); }
 async function submitMultiAssign_(){
   const d=maD(), c=maCounts(); if(d.busy||!d.acts.length||c.missing||c.fertMissing||!c.fresh) return;
-  if(d.acts.some(irrIsAct_)&&!d.mode){ toast('Choose Mode A (Whole-Zone) or Mode B (Individual Bed) for Irrigation first.'); return; }
   if(d.acts.some(dsIsAct)){ await dsPreFetch(d.bedId,true); if(dsPreBlocked(d.bedId,d.acts)){ toast('Direct Seeding needs Pre-Seed Tillage, Bed Shaping & Crown Firming and Pre-Plant Moisture Check verified first, or an override reason.'); maRefresh(); return; } }
   d.busy=true; d.result=null; assignProgress('Assigning '+d.acts.length+' activit'+(d.acts.length===1?'y':'ies')+'…'); maRefresh();
   try{
     const assignments=fertAssignments(d,d.acts,a=>d.map[a]||[]);
-    const modePayload=d.acts.some(irrIsAct_)?{operatingMode:d.mode}:{};
-    const r=await apiCall('start-sessions',Object.assign({ bedId:d.bedId, assignments, scheduledDate:d.date, overrideReason:(String(ui.mgrOvReason||'').trim()||undefined) }, modePayload, zoneOvPayload('bed:'+d.bedId)), 60000); ui.mgrOvReason='';
+    const r=await irrRuntimeCall_('start-sessions',Object.assign({ bedId:d.bedId, assignments, scheduledDate:d.date, overrideReason:(String(ui.mgrOvReason||'').trim()||undefined) }, zoneOvPayload('bed:'+d.bedId)), 60000); ui.mgrOvReason='';
     d.result={ created:r.created||[], failed:r.failed||[], skipped:r.skipped||[], advisories:r.advisories||[] }; zoneOvDone('bed:'+d.bedId,d.result.failed); pselLoadFor(d.bedId);
     assignResultDialog_(d.result, d.bedId, 'task');
     /* keep only pairs that FAILED so the manager can adjust them; drop everything that went through or was already open */
@@ -3750,13 +3744,12 @@ async function submitMultiAssign_(){
  * which also calls start-session like the calendar and multi-assign modals - so it needs the same explicit, no-default Mode A/B gate before Assign is enabled. */
 function fxSetMode(v){ ui.modalDraft.mode=v; render(); }
 function fixedDispatchModal(d){
-  const opt=d.fixedRequired===false, isIrr=irrIsAct_(d.fixedActivity), modeOk=!isIrr||!!d.mode;
+  const opt=d.fixedRequired===false;
   return `<h2 style="font-size:15px;">${opt?'Assign activity':'Assign next required activity'}</h2>
   <div class="note" style="margin-top:0;">${opt?'Optional activity for this bed.':'Post-harvest turnover step. Steps can be done in any order; you verify the bed at the end.'}</div>
   <div class="field"><label>Activity</label><div style="font-weight:700;">${esc(d.fixedActivity)}</div></div>
   <div class="field"><label>Assign to worker</label><select id="md-worker" onchange="setDispatchWorker(this.value)"><option value="">Select a worker…</option>${state.workers.map(w=>`<option value="${esc(w.workerId)}" ${d.workerId===w.workerId?'selected':''}>${esc(w.workerId)} · ${esc(w.name)}</option>`).join('')}</select></div>
-  ${isIrr?irrModeRadios_('fx-'+d.bedId,d.mode||'','fxSetMode',irrModeAGate_([d.bedId])):''}
-  <button class="btn btn-primary" ${(d.workerId&&modeOk)?'':'disabled'} onclick="startSessionFor('${esc(d.bedId)}', '${esc(d.fixedActivity)}', document.getElementById('md-worker').value, '${esc(d.mode||'')}')">Assign</button>
+  <button class="btn btn-primary" ${d.workerId?'':'disabled'} onclick="startSessionFor('${esc(d.bedId)}', '${esc(d.fixedActivity)}', document.getElementById('md-worker').value, '${esc(d.mode||'')}')">Assign</button>
   <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>`;
 }
 function reassignModal(){
@@ -5960,14 +5953,44 @@ function irrZoneTrack(key,beds,res,err){
   // server-side authorization / bed-flow rules. Nothing is held here; the server's own refusals are shown as they arrive.
   return false;
 }
+/* ACT_031 runtime: the server calculates it from the water budget. Only when it has none for a bed (off-schedule, pre-plant soak) does it refuse
+ * with RUNTIME_UNAVAILABLE; then the manager enters a Duration once, which applies only to those beds, and the same request is sent again. */
+function irrNeedsRuntime_(err,res){
+  if(err && (err.code==='RUNTIME_UNAVAILABLE' || /No calculated runtime/.test(String(err.message||'')))) return String(err.message||'');
+  const f=res&&(res.failed||[]).find(x=>x&&(x.errorCode==='RUNTIME_UNAVAILABLE'||/No calculated runtime/.test(JSON.stringify(x))));
+  return f?String(f.message||'Some beds have no calculated runtime.'):'';
+}
+async function irrRuntimeCall_(action,payload,timeoutMs){
+  let res=null, err=null;
+  try{ res=await apiCall(action,payload,timeoutMs); }catch(e){ err=e; }
+  const need=irrNeedsRuntime_(err,res);
+  if(!need){ if(err) throw err; return res; }
+  const raw=window.prompt(need+'\n\nEnter the runtime in minutes for those beds only:','');
+  const mins=Number(String(raw==null?'':raw).trim());
+  if(!(mins>0)) throw apiError('Assignment cancelled. Nothing was assigned.');
+  return apiCall(action,Object.assign({},payload,{runtimeMinutes:mins}),timeoutMs);
+}
+/* Whole-zone selection: EVERY production bed (Block 1-4) whose PLANNED zone is the chosen zone. No physical-verification, ACT_013,
+ * commissioning, readiness or bed-flow filter. The server re-checks each bed on assignment. Source: the bed list from get-irrigation-readiness. */
+async function irrSelectZone(i,zone){
+  const it=irrDayItems()[i]; if(!it||!zone) return;
+  let map=IRRR.map;
+  if(!map){ try{ const r=await apiCall('get-irrigation-readiness',{},30000); map={}; ((r&&r.beds)||[]).forEach(b=>{ map[String(b.bedId||'').toUpperCase()]=b; }); IRRR.map=map; }catch(e){ toast('Could not load the bed list. Try again.'); return; } }
+  const ids=Object.values(map).filter(r=>r&&r.zoneId===zone&&/^Block [1-4]$/.test(String(r.blockId||''))).map(r=>r.bedId);
+  if(!ids.length){ toast('No production beds are planned in '+zone.replace('IRR-','')+'.'); return; }
+  irrSel(it).beds=ids; toast(ids.length+' beds in '+zone.replace('IRR-','')+' selected.'); render();
+}
+function irrZoneBtns_(i,it){
+  const opts=['IRR-Z01','IRR-Z02','IRR-Z03','IRR-Z04','IRR-Z05','IRR-Z06'].map(z=>`<option value="${z}">Zone ${z.replace('IRR-','')}</option>`).join('');
+  return `<div class="irr-w"><select onchange="irrSelectZone(${i},this.value);this.value=''" aria-label="Select every production bed in a zone"><option value="">Select whole zone…</option>${opts}</select></div>`;
+}
 function irrZonePayload(key,beds){ return {}; }   // no zone-override reason is sent for irrigation (the server does not use one)
 async function irrAssign(i){
   const it=irrDayItems()[i]; if(!it||irr.sending) return; const s=irrSel(it), key=it.cohortId+'|'+it.date;
   if(!s.beds.length){ toast('Choose at least one bed.'); return; }
   if(!s.workers.length){ toast('Choose at least one worker.'); return; }
-  if(!s.mode){ toast('Choose Mode A (Whole-Zone) or Mode B (Individual Bed) first.'); return; }
   irr.sending=true; render();
-  try{ const r=await apiCall('assign-irrigation',Object.assign({cohortId:it.cohortId,date:it.date,bedIds:s.beds,workerIds:s.workers,operatingMode:s.mode},irrZonePayload(key,s.beds)),60000);
+  try{ const r=await irrRuntimeCall_('assign-irrigation',Object.assign({cohortId:it.cohortId,date:it.date,bedIds:s.beds,workerIds:s.workers},irrZonePayload(key,s.beds)),60000);
     const hold=irrZoneTrack(key,s.beds,r);
     const irrMsg=(r.created?`Irrigation assigned: ${r.created} task${r.created===1?'':'s'}.`+(r.failed&&r.failed.length?` ${r.failed.length} failed.`:''):'Nothing was assigned'+(r.failed&&r.failed.length?` (${r.failed.length} failed).`:'.'))+(hold?' Some beds still need a zone override reason: add it on the card.':''), irrAdv=advisoryLines_(advisoriesOf_(r)), irrAuth=irrAuthLines_(r);
     if(irrAdv.length||irrAuth.length) assignDialog(r.created?('Irrigation assigned: '+r.created+' task'+(r.created===1?'':'s')):'Nothing was assigned',[irrMsg].concat(irrAuth),{ tone:r.created?'ok':'bad', advisories:irrAdv }); else toast(irrMsg,hold?6000:undefined);
@@ -5994,12 +6017,11 @@ async function irrAssignAll(){
   const its=irrDayItems().filter(it=>irrItemOpen(it)&&it.beds.some(irrAssignable)); if(!its.length||irr.sending) return;
   if(!irr.dayWorkers.length){ toast('Choose at least one worker.'); return; }
   const jobs=its.map(it=>({it,beds:irrSel(it).beds})).filter(j=>j.beds.length); if(!jobs.length){ toast('No beds are ticked.'); return; }
-  if(!irr.dayMode){ toast('Choose Mode A (Whole-Zone) or Mode B (Individual Bed) first.'); return; }
   const nb=jobs.reduce((n,j)=>n+j.beds.length,0);
   if(!confirm('Assign irrigation on '+irr.day+' for '+jobs.length+' cohort'+(jobs.length===1?'':'s')+' ('+nb+' bed'+(nb===1?'':'s')+')?')) return;
   irr.sending=true; render(); let made=0, bad=0, hold=0, advAll=[], authAll=[];
   for(const j of jobs){ const key=j.it.cohortId+'|'+j.it.date;
-    try{ const r=await apiCall('assign-irrigation',Object.assign({cohortId:j.it.cohortId,date:j.it.date,bedIds:j.beds,workerIds:irr.dayWorkers,operatingMode:irr.dayMode},irrZonePayload(key,j.beds)),60000); made+=r.created||0; bad+=(r.failed||[]).length; advAll=advAll.concat(advisoriesOf_(r)); authAll=authAll.concat(irrAuthLines_(r)); if(irrZoneTrack(key,j.beds,r)) hold++; }
+    try{ const r=await irrRuntimeCall_('assign-irrigation',Object.assign({cohortId:j.it.cohortId,date:j.it.date,bedIds:j.beds,workerIds:irr.dayWorkers},irrZonePayload(key,j.beds)),60000); made+=r.created||0; bad+=(r.failed||[]).length; advAll=advAll.concat(advisoriesOf_(r)); authAll=authAll.concat(irrAuthLines_(r)); if(irrZoneTrack(key,j.beds,r)) hold++; }
     catch(e){ bad+=j.beds.length; if(irrZoneTrack(key,j.beds,null,e)) hold++; } }
   irr.sending=false; const allMsg='Irrigation assigned: '+made+' task'+(made===1?'':'s')+(bad?'. '+bad+' failed.':'.')+(hold?' '+hold+' cohort'+(hold===1?'':'s')+' need a zone override reason: add it on the card.':''), allAdv=advisoryLines_(advAll);
   if(allAdv.length||authAll.length) assignDialog('Irrigation assigned: '+made+' task'+(made===1?'':'s'),[allMsg].concat(authAll),{ tone:made?'ok':'bad', advisories:allAdv }); else toast(allMsg,hold?6000:undefined); await irrLoad(true);
@@ -6010,11 +6032,9 @@ function irrAllPanel(items){
   // Zone clash check across every ticked bed for the whole day (not just one cohort): Mode B operations on different beds
   // in the same zone cannot run concurrently, whichever cohort each bed belongs to.
   const pairs=[]; its.forEach(it=>{ const zmap=irrBedZoneMap_(it); irrSel(it).beds.forEach(id=>pairs.push([id,zmap[id]])); });
-  const clash=irrModeZoneClash_(irr.dayMode,pairs);
   return `<div class="irr-all"><div><b>Assign everything for this day</b> · ${its.length} cohort${its.length===1?'':'s'}, ${nb} bed${nb===1?'':'s'} ticked below</div>
     <div class="irr-w">${ws.length?ws.map(w=>`<label class="irr-chip"><input type="checkbox" ${irr.dayWorkers.includes(w.id)?'checked':''} onchange="irrToggleDayW('${esc(w.id)}')">${esc(w.name||w.id)}</label>`).join(''):'<span class="note">Loading workers…</span>'}</div>
-    ${irrModeRadios_('day',irr.dayMode,'irrSetDayMode',irrModeAGate_(pairs.map(p=>p[0])))}${irrModeWarnBox_(clash)}
-    <button class="btn" style="width:auto;margin:8px 0 0" ${irr.sending||!nb||!irr.dayWorkers.length||!irr.dayMode?'disabled':''} onclick="irrAssignAll()">${irr.sending?'Assigning…':'Assign all'}</button></div>`;
+    <button class="btn" style="width:auto;margin:8px 0 0" ${irr.sending||!nb||!irr.dayWorkers.length?'disabled':''} onclick="irrAssignAll()">${irr.sending?'Assigning…':'Assign all'}</button></div>`;
 }
 const IRR_SRC={ET:'Depth from the ET you entered',ET_PROJECTED:'Depth projected from recent ET (some days not entered yet)',PROFILE:'Profile depth (no ET data for this watering)'};
 function irrWaterHTML(it){
@@ -6033,10 +6053,8 @@ function irrCardHTML(it,i){
     return `<label class="irr-bed">${a?`<input type="checkbox" ${sel.beds.includes(b.bedId)?'checked':''} onchange="irrToggle(${i},'beds','${esc(b.bedId)}')">`:''}<b>${esc(b.bedId)}</b>${a?irrReadyChip_(b.bedId):''}${b.plan&&b.plan.displaced?bedStickers({plan:b.plan},''):''}${b.zoneId?`<span class="irr-z">${esc(b.zoneId.replace('IRR-',''))}${b.shiftWindow?' · shift '+esc(b.shiftWindow):''}</span>`:''}${(b.gallons!=null||b.minutes!=null)?`<span class="irr-z">${b.gallons!=null?fmt(b.gallons)+' gal':''}${b.gallons!=null&&b.minutes!=null?' · ':''}${b.minutes!=null?b.minutes+' min':''}</span>`:''}<span class="irr-st" style="--c:${x[1]}">${x[0]}${b.workerName?' · '+esc(b.workerName):''}</span></label>`; }).join('');
   const zk=it.cohortId+'|'+it.date;
   // Mode A/B: required before this card can be assigned. No default - both radios start unchecked (sel.mode starts '').
-  const modeClash=irrModeZoneClash_(sel.mode,sel.beds.map(id=>{ const zmap=irrBedZoneMap_(it); return [id,zmap[id]]; }));
-  const modeBlock=canAssign?`${irrModeRadios_(zk,sel.mode,'irrSetMode.bind(null,'+i+')',irrModeAGate_(sel.beds))}${irrModeWarnBox_(modeClash)}`:'';
-  const ws=canAssign?`<div class="irr-w">${workers.length?workers.map(w=>`<label class="irr-chip"><input type="checkbox" ${sel.workers.includes(w.id)?'checked':''} onchange="irrToggle(${i},'workers','${esc(w.id)}')">${esc(w.name||w.id)}</label>`).join(''):'<span class="note">Loading workers…</span>'}</div>
-     ${modeBlock}<button class="btn" style="width:auto;margin:8px 0 0" ${irr.sending||!sel.mode?'disabled':''} onclick="irrAssign(${i})">${irr.sending?'Assigning…':'Assign irrigation'}</button>`:'';
+  const ws=canAssign?`${irrZoneBtns_(i,it)}<div class="irr-w">${workers.length?workers.map(w=>`<label class="irr-chip"><input type="checkbox" ${sel.workers.includes(w.id)?'checked':''} onchange="irrToggle(${i},'workers','${esc(w.id)}')">${esc(w.name||w.id)}</label>`).join(''):'<span class="note">Loading workers…</span>'}</div>
+     <button class="btn" style="width:auto;margin:8px 0 0" ${irr.sending?'disabled':''} onclick="irrAssign(${i})">${irr.sending?'Assigning…':'Assign irrigation'}</button>`:'';
   return `<div class="cal-item" style="--c:${c[1]}"><div class="kind">${c[0]} · irrigation ${it.seq} of ${it.of}</div><div class="nm">${esc(it.cropName)} <span style="font-weight:600;color:var(--ink-soft)">${esc(it.cohortId)}</span></div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin:4px 0" title="Water depth, Kc, MAD and stage days follow the Active cohort and its verified DOB. The Plan sticker is for review only.">${bedStickers({shortfall:it.shortfall,plantingDate:it.plantingDate},it.cohortId)}</div>
     <div class="sb">Day ${it.dayAfterPlanting} after verified planting (${calFull(it.plantingDate)})${it.depthInches!=null?` · ${it.depthInches} in`:''}${it.reducedDepth?' · <b>reduced depth (pre-harvest dry-down)</b>':''}</div>
@@ -6049,7 +6067,7 @@ function irrCardHTML(it,i){
 function irrAuthLines_(r){
   const out=[], n=v=>v==null?'—':Number(v).toLocaleString('en-US');
   ((r&&r.authorization)||[]).forEach(a=>{
-    out.push(`${a.bedId}: ${n(a.minutes)} min${a.gallons!=null?' · '+n(a.gallons)+' gal':''} (${a.basis||'authorized'}${(a.flags&&a.flags.length)?'; '+a.flags.join(', '):''})`);
+    out.push(`${a.bedId}: ${n(a.minutes)} min${a.gallons!=null?' · '+n(a.gallons)+' gal':''} (${a.basis==='SYSTEM_CALCULATED'?'calculated':a.basis==='MANAGER_DURATION'?'manager duration':(a.basis||'authorized')}${(a.flags&&a.flags.length)?'; '+a.flags.join(', '):''})`);
   });
   ((r&&r.failed)||[]).forEach(f=>{
     const d=typeof f.detail==='string'?f.detail:((f.detail&&(f.detail.message||f.detail.errorCode))||'');
