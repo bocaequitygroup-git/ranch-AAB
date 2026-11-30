@@ -3354,7 +3354,7 @@ function maPlanHTML(){
   const cards=d.acts.map(a=>{ const ws=d.map[a]||[];
     return `<div class="ma-pcard ${ws.length?'':'need'}"><div class="ma-ptop"><span>${esc(actLabel(a))}</span><button title="Remove activity" onclick="maToggleAct(this.dataset.v,false)" data-v="${esc(a)}">×</button></div>
       ${ws.length?`<div class="ma-chips" style="margin:6px 0 0;">${ws.map(w=>`<span class="ma-chip" style="background:#E4F1E5;">${esc(maWName(w))}${open[String(w).toUpperCase()+'|'+a]?' <span style="color:var(--warn);font-size:10.5px;">(already open)</span>':''}<button title="Remove" onclick="maDelWorker(this.dataset.a,this.dataset.w)" data-a="${esc(a)}" data-w="${esc(w)}">×</button></span>`).join('')}</div>`:`<div style="font-size:11.5px;color:var(--warn);margin-top:4px;">No worker yet</div>`}
-      <select onchange="maAddWorker(this.dataset.a,this.value)" data-a="${esc(a)}">${maWorkerOpts(a, ws.length?'+ Add another worker…':'Choose worker…')}</select>${isFertAct(a)?fertBox('ma',a):''}${dsIsAct(a)?dsPreBox(d.bedId):''}${irrIsAct_(a)?irrReadyBox_(d.bedId)+irrModeRadios_('ma-'+d.bedId,d.mode,'maSetMode'):''}</div>`; }).join('');
+      <select onchange="maAddWorker(this.dataset.a,this.value)" data-a="${esc(a)}">${maWorkerOpts(a, ws.length?'+ Add another worker…':'Choose worker…')}</select>${isFertAct(a)?fertBox('ma',a):''}${dsIsAct(a)?dsPreBox(d.bedId):''}${irrIsAct_(a)?irrReadyBox_(d.bedId)+irrModeRadios_('ma-'+d.bedId,d.mode,'maSetMode',irrModeAGate_([d.bedId])):''}</div>`; }).join('');
   return bulk+`<div class="ma-plan" style="padding-top:8px;">${cards}</div>`;
 }
 function maCatTabs(){ const d=maD(), list=maList(), cnt=k=>k==='ALL'?list.length:list.filter(a=>actCatOf(a)===k).length;
@@ -5902,7 +5902,7 @@ function irrModeAGate_(bedIds){
     const r=IRRR.map[id];
     if(!r||!r.zoneId) return {ok:false,reason:'Bed '+id+' has no zone on file.'};
     if(prod.indexOf(r.zoneId)<0) return {ok:false,reason:'Bed '+id+' is in '+r.zoneId+', which is not a production crop zone.'};
-    if(!r.zoneReleased) return {ok:false,reason:'Zone '+r.zoneId+' is not released: not marked COMMISSIONED in IRRIGATION_MASTER.'};
+    if(!r.zoneReleased) return {ok:false,reason:'Zone '+r.zoneId+' is not released'+(r.releaseReason?' ('+r.releaseReason+')':'')+'.'};
   }
   return {ok:true,reason:''};
 }
