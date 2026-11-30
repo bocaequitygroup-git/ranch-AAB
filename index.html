@@ -5890,19 +5890,22 @@ function irrModeZoneClash_(mode,bedZonePairs){
   const counts={}; bedZonePairs.forEach(([,z])=>{ if(z) counts[z]=(counts[z]||0)+1; });
   return Object.keys(counts).some(z=>counts[z]>1);
 }
-/* MODE_A release gate (Option A). Manager still picks the mode explicitly; this only decides whether MODE_A can be picked.
- * MODE_A (whole-zone) needs every bed to sit in a zone with an ACT_013 sign-off (zoneReleased from get-irrigation-readiness)
- * and in a production zone IRR-Z01..IRR-Z06. IRR-Z07 and Z5-* markers are never MODE_A. */
+/* MODE_A availability. Manager still picks the mode explicitly; this only decides whether MODE_A can be picked.
+ * MODE_A (whole-zone) needs every ticked bed to be assignable under the planned-zone gate and to sit in a COMMISSIONED production zone
+ * IRR-Z01..IRR-Z06 (zoneReleased from get-irrigation-readiness = irrZoneReleaseStatus_). No ACT_013 sign-off or acceptance record is required.
+ * IRR-Z07 and Z5-* markers are never MODE_A. Planned runtime and start time are validated by the backend per session. */
 function irrModeAGate_(bedIds){
   const ids=(bedIds||[]).map(x=>String(x||'').trim().toUpperCase()).filter(Boolean);
   if(!ids.length) return {ok:false,reason:'Tick the beds first.'};
   if(!IRRR.map) return {ok:false,reason:'Zone release status is still loading.'};
+  if(IRRR.err&&!Object.keys(IRRR.map).length) return {ok:false,reason:'Zone release status could not be loaded ('+IRRR.err+'). Refresh the board.'};
   const prod=['IRR-Z01','IRR-Z02','IRR-Z03','IRR-Z04','IRR-Z05','IRR-Z06'];
   for(const id of ids){
     const r=IRRR.map[id];
     if(!r||!r.zoneId) return {ok:false,reason:'Bed '+id+' has no zone on file.'};
     if(prod.indexOf(r.zoneId)<0) return {ok:false,reason:'Bed '+id+' is in '+r.zoneId+', which is not a production crop zone.'};
-    if(!r.zoneReleased) return {ok:false,reason:'Zone '+r.zoneId+' is not released'+(r.releaseReason?' ('+r.releaseReason+')':'')+'.'};
+    if(!r.zoneVerified) return {ok:false,reason:'Bed '+id+' is not assignable'+(r.reason?' ('+r.reason+')':'')+'.'};
+    if(!r.zoneReleased) return {ok:false,reason:'Zone '+r.zoneId+' is not commissioned'+(r.releaseReason?' ('+r.releaseReason+')':'')+'.'};
   }
   return {ok:true,reason:''};
 }
