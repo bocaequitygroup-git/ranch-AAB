@@ -599,6 +599,17 @@ button.vp-busy-btn:disabled{opacity:.82;}
 .rl-top{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;}
 .rl-top select{padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;font-family:inherit;font-size:12.5px;background:var(--paper);color:var(--ink);}
 .rl-top label{font-size:12px;color:var(--ink-soft);display:flex;gap:5px;align-items:center;}
+.ird-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0}.ird-bar .btn,.ird-bar select{width:auto;margin:0;min-height:40px}
+.ird-blk{margin:12px 0}.ird-blk h4{margin:0 0 6px}
+.ird-bed{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;margin-bottom:5px;background:#fff;cursor:pointer}
+.ird-bed.on{border-color:var(--irrigation);background:#EEF4FC}.ird-bed.off{opacity:.62;cursor:not-allowed}.ird-bed input{width:20px;height:20px}
+.ird-foot{position:sticky;bottom:0;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;margin-top:10px;background:#fff;border:1.5px solid var(--line);border-radius:10px}
+.ird-zh{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:17px}.ird-kv>div{margin:3px 0;line-height:1.4}
+.ird-nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0}.ird-nums small{display:block;color:var(--ink-soft)}.ird-nums b{font-size:17px}
+.ird-cut{padding:8px 10px;border-radius:8px;background:#FFF4D6;border:1.5px solid #E8C766;color:#5C4300;font-weight:600}.ird-cut.ok{background:#E6F4EA;border-color:#9CCFA8;color:#1F5E2E}
+.ird-row{display:flex;gap:10px;flex-wrap:wrap}.ird-row label,.ird-rt{display:flex;flex-direction:column;gap:3px;font-weight:600;font-size:14px}.ird-rt{margin:6px 0}.ird-ack{display:flex;gap:8px;align-items:center;margin-top:8px}
+.hyd-drawer{position:fixed;top:0;right:0;bottom:0;width:min(460px,100vw);background:var(--bg,#faf8f2);border-left:2px solid var(--line);box-shadow:-10px 0 34px rgba(0,0,0,.28);z-index:99990;overflow:auto;padding:14px 16px 24px}
+.hyd-hd{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}.hyd-hd h2{margin:0;font-size:20px}.hyd-drawer .card{margin:10px 0}
 /* Irrigation runs (ACT_031) - simplified manager view */
 .irr-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
 .irr-hd h2{margin:0 auto 0 0;font-size:16px;}
@@ -743,7 +754,7 @@ async function apiCallRaw_(action, payload={}, timeoutMs){
   }
   setConn(IS_DEMO?'demo':'online');
   if(json && json.ok===false){
-    const e=apiError(json.error||'The request failed.', json.code||'API');
+    const e=apiError(json.error||'The request failed.', json.code||'API'); e.details=json.details||null; if(json.code==='HYDRAULIC_NOT_APPROVED'){ e.hydraulic=true; setTimeout(function(){ try{ hydNotice_(e); }catch(_){} },0); }
     if(state.managerId && ['UNAUTHENTICATED','ROLE_NOT_ALLOWED'].includes(String(json.code))) forceLogout(e.message);
     throw e;
   }
@@ -5951,7 +5962,7 @@ async function irrAssign(i){
 /* Crop colour = CROP_MASTER.category (botanical family is blank for most crops, so it cannot drive colour). Status colour stays on the chip's left edge. */
 const IRR_CAT={'Warm-Season Fruiting Crops':'#C0392B','African Leafy Greens':'#2E8B57','Cool-Season Brassicas & Greens':'#3F9AA8','Cool-Season Roots':'#D98E04','Bulb Crops':'#8E6BBF','Tropical Tubers & Perennials':'#A0522D','Grain Crops':'#A89A1B','Cover Crops':'#6B8E23','Perennial Crown':'#5B7C99'};
 function irrCat(cropId){ const c=(typeof CROP_MASTER!=='undefined'?CROP_MASTER:[]).find(x=>x.id===cropId); const cat=(c&&c.category)||''; return {cat:cat||'Other',color:IRR_CAT[cat]||'#6B6B5E'}; }
-function irrSetView(v){ irr.view=v; if(v==='water'&&!irr.wdash&&!irr.wbusy) { irrWaterLoad(); return; } render(); }
+function irrSetView(v){ irr.view=v; if(v==='dispatch') irdLoad(); if(v==='water'&&!irr.wdash&&!irr.wbusy) { irrWaterLoad(); return; } render(); }
 function irrMatrixHTML(items,dim,t){
   const rows={}, rank=['OVERDUE','DUE','IN_PROGRESS','ASSIGNED','UPCOMING','COMPLETED'];
   items.forEach(it=>it.beds.forEach(b=>{ const r=rows[b.bedId]=rows[b.bedId]||{bed:b.bedId,crop:it.cropName,id:it.cropId,cells:{}}; const o=r.cells[it.date];
@@ -6076,6 +6087,189 @@ function irrWaterMonitorHTML(){
     <div class="cal-note">Closure times are reported by the worker unless marked equipment-confirmed; no flow meter is connected yet, so gallons and continued flow are not measured. Authorized minutes are not in this response. Inspection results are saved in the activity notes.</div>
     ${list.length?list.map(rowHtml).join(''):'<div class="card">No irrigation runs match this filter in the last 14 days.</div>'}`;
 }
+/* ==================== ENGINEER HYDRAULIC APPROVAL (ACT_031) ====================
+ * Server-enforced (IrrigationAuthorization.gs / IrrigationWater.gs); this screen only shows and requests:
+ *  STATE   DESIGN_PENDING | PROVISIONAL | ENGINEER_APPROVED, read from IRRIGATION_MASTER by get-hydraulic-status. Capacity and velocity are enforced, and live water
+ *          may start, ONLY in ENGINEER_APPROVED. Planning and dispatch are never blocked by it.
+ *  BINDING an approval is tied to the exact pump GPM + mainline diameter. Editing either value on IRRIGATION_MASTER voids it on read (state falls back to
+ *          DESIGN_PENDING and the server says why). Values are never edited here.
+ *  ROLE    only an Engineer can set ENGINEER_APPROVED (ENGINEER_APPROVAL_REQUIRED for anyone else); managers may set PROVISIONAL (with a source) or reset.
+ *  LIVE    a start refused with HYDRAULIC_NOT_APPROVED opens this drawer with the server's message (hook in apiCallRaw_). */
+const hyd={d:null,busy:false,err:'',msg:'',alert:'',source:'PROVISIONAL_ZONE_GPM',asked:false};
+const hydRole_=()=>String(state.role||'').trim().toLowerCase();
+const hydIsEng_=()=>hydRole_()==='engineer';
+const hydCanSee_=()=>/^(manager|founder|engineer)$/.test(hydRole_());
+const HYD_ST={ENGINEER_APPROVED:['Engineer approved','chip-ok'],PROVISIONAL:['Provisional','chip-warn'],DESIGN_PENDING:['Design pending','chip-neutral']};
+async function hydLoad(){
+  hyd.busy=true; hydRender_();
+  try{ hyd.d=await apiCall('get-hydraulic-status',{},30000); }catch(e){ hyd.err=e.message||'Could not read the hydraulic status.'; }
+  hyd.busy=false; hydRender_(); try{ if(irr.view==='dispatch') render(); }catch(e){}
+}
+function hydQuietLoad_(){ if(hyd.asked||!hydCanSee_()) return; hyd.asked=true; hydLoad(); }
+function openHyd(alertMsg){
+  if(!hydCanSee_()){ toast('Hydraulic approval is for managers, founders and engineers.'); return; }
+  hyd.alert=alertMsg||''; hyd.err=''; hyd.msg='';
+  let el=document.getElementById('hyd-drawer');
+  if(!el){ el=document.createElement('aside'); el.id='hyd-drawer'; el.setAttribute('role','dialog'); el.setAttribute('aria-label','Hydraulic approval'); el.className='hyd-drawer';
+    el.addEventListener('keydown',ev=>{ if(ev.key==='Escape') closeHyd(); }); document.body.appendChild(el); }
+  hydLoad();
+}
+function closeHyd(){ const el=document.getElementById('hyd-drawer'); if(el) el.remove(); }
+function hydNotice_(e){ if(e&&e.code==='HYDRAULIC_NOT_APPROVED'&&hydCanSee_()) openHyd(e.message); }
+function hydSetSource(v){ hyd.source=v; }
+async function hydSet(status){
+  const d=hyd.d||{}; let q;
+  if(status==='ENGINEER_APPROVED') q='Approve '+d.operatingPointMaxGpm+' GPM pump capacity at operating head and a '+d.mainlineDiameterIn+' in mainline internal diameter as an engineer?\n\nThe approval is bound to exactly these values. Changing either value voids it.';
+  else if(d.state==='ENGINEER_APPROVED') q='This removes the engineer approval. Live water starts will be blocked until an engineer approves again. Continue?';
+  else q='Set the hydraulic status to '+status.replace('_',' ').toLowerCase()+'?';
+  if(!confirm(q)) return;
+  hyd.err=''; hyd.msg=''; hyd.busy=true; hydRender_();
+  try{ const r=await apiCall('set-hydraulic-status',{status:status,source:status==='PROVISIONAL'?hyd.source:undefined},30000); hyd.msg='Status set to '+String(r.status||status).replace('_',' ').toLowerCase()+'.'; }
+  catch(e){ hyd.err=e.code==='ENGINEER_APPROVAL_REQUIRED'?'Only an engineer can approve the pump and mainline values. Nothing changed.':(e.message||'Could not change the status.'); }
+  await hydLoad();
+}
+function hydStrip_(){
+  hydQuietLoad_(); const d=hyd.d; if(!d) return '';
+  const s=HYD_ST[d.state]||[d.state,'chip-neutral'], ok=d.state==='ENGINEER_APPROVED';
+  return '<div class="note" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0;"><span class="chip '+s[1]+'">Hydraulic: '+esc(s[0])+'</span><span>'+(ok?'Pump capacity and mainline velocity are enforced and water can start in the field.':'You can plan and dispatch, but water cannot start in the field until an engineer approves the pump and mainline values.')+'</span><button class="btn btn-outline" style="width:auto;margin:0" onclick="openHyd()">Hydraulic approval</button></div>';
+}
+function hydRender_(){
+  const el=document.getElementById('hyd-drawer'); if(!el) return;
+  const d=hyd.d, eng=hydIsEng_();
+  let body='';
+  if(!d) body=hyd.busy?'<div class="note">Loading\u2026</div>':'';
+  else{
+    const s=HYD_ST[d.state]||[d.state,'chip-neutral'], ok=d.state==='ENGINEER_APPROVED', canApprove=eng&&d.complete&&!d.errorCode&&!hyd.busy;
+    body='<div class="card"><span class="chip '+s[1]+'" style="font-size:15px;">'+esc(s[0])+'</span>'
+      +'<div style="margin-top:8px;line-height:1.45;">'+(ok?'Capacity and mainline velocity are enforced, and live water starts are allowed.':'Capacity and velocity are advisory and <b>live water starts are blocked</b> (HYDRAULIC_NOT_APPROVED). Planning and dispatch still work.')+'</div></div>'
+      +'<div class="card"><b>Values on IRRIGATION_MASTER</b><div class="ird-nums"><div><small>Pump max at operating head</small><b>'+(d.operatingPointMaxGpm!=null?esc(d.operatingPointMaxGpm)+' GPM':'Not entered')+'</b></div><div><small>Mainline internal diameter</small><b>'+(d.mainlineDiameterIn!=null?esc(d.mainlineDiameterIn)+' in':'Not entered')+'</b></div></div>'
+      +(d.complete?'':'<div class="note" style="color:#7a4a00;">Enter both values on the same IRRIGATION_MASTER row before any approval. They are edited in the workbook, not here.</div>')
+      +(d.source?'<div class="note">Source: '+esc(d.source)+'</div>':'')+'</div>'
+      +'<div class="card"><b>Approval record</b>'+(ok?'<div style="margin-top:6px;">Approved by <b>'+esc(d.approvedBy)+'</b>'+(d.approvedAt?' on '+esc(String(d.approvedAt).slice(0,16).replace('T',' ')):'')+'</div><div class="note">Bound to exactly '+esc(d.operatingPointMaxGpm)+' GPM and '+esc(d.mainlineDiameterIn)+' in. Changing either value on IRRIGATION_MASTER voids this approval automatically.</div>':'<div class="note">No valid engineer approval on file.</div>')+'</div>'
+      +((d.errorCode||d.message)?'<div class="note" style="color:#7a4a00;font-weight:600;">'+esc(d.message||d.errorCode)+'</div>':'')
+      +'<div class="card"><b>Change status</b>'
+      +'<button class="btn" style="width:auto;margin:10px 0 4px" '+(canApprove?'':'disabled')+' onclick="hydSet(\'ENGINEER_APPROVED\')">Approve as engineer</button>'
+      +(eng?(d.complete?'':'<div class="note">Approval needs both values.</div>'):'<div class="note">Only an engineer can approve (ENGINEER_APPROVAL_REQUIRED). Ask the engineer to open this screen.</div>')
+      +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;"><select aria-label="Source of the provisional values" onchange="hydSetSource(this.value)"><option value="PROVISIONAL_ZONE_GPM" '+(hyd.source==='PROVISIONAL_ZONE_GPM'?'selected':'')+'>Source: zone GPM</option><option value="MANAGER_ENTERED" '+(hyd.source==='MANAGER_ENTERED'?'selected':'')+'>Source: manager entered</option></select>'
+      +'<button class="btn btn-outline" style="width:auto;margin:0" '+(d.complete&&!hyd.busy?'':'disabled')+' onclick="hydSet(\'PROVISIONAL\')">Mark provisional</button>'
+      +'<button class="btn btn-outline" style="width:auto;margin:0" '+(hyd.busy?'disabled':'')+' onclick="hydSet(\'DESIGN_PENDING\')">Reset to design pending</button></div>'
+      +'<div class="note">Provisional does not allow water to start.</div></div>';
+  }
+  el.innerHTML='<div class="hyd-hd"><h2>Hydraulic approval</h2><button class="btn btn-outline" style="width:auto;margin:0" onclick="closeHyd()">Close</button></div>'
+    +(hyd.alert?'<div class="note" style="color:var(--danger);font-weight:700;border:1.5px solid var(--danger);border-radius:10px;padding:10px 12px;">Water start refused: '+esc(plainMsg_(hyd.alert))+'</div>':'')
+    +(hyd.msg?'<div class="note" style="color:var(--ok);font-weight:700;">'+esc(hyd.msg)+'</div>':'')+(hyd.err?'<div class="note" style="color:var(--danger);font-weight:700;">'+esc(hyd.err)+'</div>':'')+body;
+}
+/* ==================== ACT_031 DISPATCH COMPOSER (Irrigation calendar > Dispatch tab) ====================
+ * Step 1 pick beds (no operating mode) -> Step 2 zone preview + schedule -> conflict approval modal.
+ * Everything shown is the server's: assign-irrigation dryRun:true returns the per-zone preview, and a real call that hits a pump / mainline /
+ * same-zone conflict is refused with SCHEDULE_CONFLICT_APPROVAL_REQUIRED (details.problems[].detail, details.recommendedNextStart). The start is
+ * never moved without the manager's click: Approve re-sends with alternativeSlotApproved:true + approvedStartTime. Zones come from the PLANNED zone. */
+const ird={step:1,sel:{},date:'',start:'',worker:'',ack:false,zoneMin:{},prev:null,busy:false,err:'',needRt:'',conf:null,loaded:false};
+async function irdLoad(){ if(ird.loading||(ird.loaded&&IRRR.map)) return; ird.loading=true; try{ await irrReadyLoad_(true); }finally{ ird.loading=false; } ird.loaded=!!IRRR.map; render(); }
+function irdBeds_(){ return IRRR.map?Object.values(IRRR.map).filter(b=>/^Block [1-4]$/.test(String(b.blockId||''))).sort((a,b)=>bbBedCmp(a.bedId,b.bedId)):null; }
+function irdOk_(b){ if(!b.zoneVerified) return {ok:false,why:b.reason||'No irrigation zone on file'}; if(b.bedStatus!=='GROWING') return {ok:false,why:'Not growing ('+(b.bedStatus||'no status').toLowerCase()+')'}; return {ok:true}; }
+function irdCuring_(b){ const c=(typeof CROP_MASTER!=='undefined'?CROP_MASTER:[]).find(x=>x.id===b.cropId); return !!(c&&(c.irrDetail||[]).some(d=>d.lockout==='CURING')); }
+function irdZoneOf_(id){ const b=IRRR.map&&IRRR.map[String(id).toUpperCase()]; return b?b.zoneId:''; }
+function irdSelZones_(){ const z={}; Object.keys(ird.sel).forEach(id=>{ const k=irdZoneOf_(id); if(k) (z[k]=z[k]||[]).push(id); }); return z; }
+function irdReset_(){ ird.prev=null; ird.err=''; ird.needRt=''; }
+function irdToggle(id){ if(ird.sel[id]) delete ird.sel[id]; else ird.sel[id]=true; irdReset_(); render(); }
+function irdClear(){ ird.sel={}; irdReset_(); render(); }
+function irdPick(kind,val){ if(!val) return; (irdBeds_()||[]).forEach(b=>{ if(!irdOk_(b).ok) return; const hit=kind==='block'?b.blockId===val:kind==='zone'?b.zoneId===val:b.cropId===val; if(hit) ird.sel[b.bedId]=true; }); irdReset_(); render(); }
+function irdPayload_(dry){ const zr={}; Object.keys(ird.zoneMin).forEach(z=>{ const m=Number(ird.zoneMin[z]); if(m>0) zr[z]=m; });
+  return { bedIds:Object.keys(ird.sel), date:ird.date||calToday(), startTime:ird.start||undefined, workerIds:ird.worker?[ird.worker]:[], flowEstimateAcknowledged:ird.ack, zoneRuntimes:Object.keys(zr).length?zr:undefined, dryRun:dry }; }
+async function irdPreview(){
+  if(ird.busy) return; if(!Object.keys(ird.sel).length){ toast('Choose at least one bed.'); return; }
+  ird.busy=true; ird.err=''; render();
+  try{ ird.prev=await apiCall('assign-irrigation',irdPayload_(true),60000); ird.needRt=''; ird.step=2; }
+  catch(e){ ird.prev=null; if(e.code==='RUNTIME_UNAVAILABLE'){ ird.needRt=e.message; ird.step=2; } else ird.err=e.message||'Could not preview the zones.'; }
+  ird.busy=false; render();
+}
+function irdSet(k,v){ ird[k]=v; if(k==='ack'||k==='worker'){ render(); return; } if(ird.step===2) irdPreview(); else render(); }
+function irdSetMin(z,v){ ird.zoneMin[z]=v; }
+function irdBack(){ ird.step=1; render(); }
+function irdT_(iso,withDate){ if(!iso) return '\u2014'; const d=new Date(iso); if(isNaN(d)) return '\u2014'; return (withDate?d.toLocaleDateString([], {month:'short',day:'numeric'})+' ':'')+d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}); }
+async function irdDispatch(approvedIso){
+  if(ird.busy) return; if(!ird.worker){ toast('Choose a worker.'); return; }
+  const z=(ird.prev&&ird.prev.zones)||[]; if(z.some(x=>x.needsFlowAck)&&!ird.ack){ toast('Acknowledge the estimated flow first.'); return; }
+  irdCloseConf(); ird.busy=true; render();
+  try{
+    const p=irdPayload_(false); if(approvedIso){ p.alternativeSlotApproved=true; p.approvedStartTime=approvedIso; }
+    const r=await apiCall('assign-irrigation',p,60000), adv=advisoryLines_(advisoriesOf_(r)), auth=irrAuthLines_(r);
+    const msg='Irrigation dispatched: '+r.created+' task'+(r.created===1?'':'s')+' in '+((r.zoneOperations||[]).length||Object.keys(irdSelZones_()).length)+' zone operation'+(((r.zoneOperations||[]).length||1)===1?'':'s')+'.';
+    ird.sel={}; ird.step=1; ird.start=''; ird.ack=false; ird.zoneMin={}; irdReset_(); ird.busy=false;
+    if(adv.length||auth.length) assignDialog('Irrigation dispatched',[msg].concat(auth),{tone:'ok',advisories:adv}); else toast(msg);
+    irrLoad(true); render();
+  }catch(e){
+    ird.busy=false;
+    if(e.code==='SCHEDULE_CONFLICT_APPROVAL_REQUIRED'||e.code==='NO_SAME_DAY_SLOT'){ irdConflict_(e); render(); return; }
+    if(e.code==='RUNTIME_UNAVAILABLE'){ ird.needRt=e.message; ird.prev=null; }
+    else ird.err=e.message||'Could not dispatch irrigation.';
+    render(); toast(e.message||'Could not dispatch irrigation.',6000);
+  }
+}
+/* ---------- Step 3: conflict approval modal ---------- */
+function irdConflict_(e){
+  const d=e.details||{}, ps=(d.problems||[]).filter(p=>p.errorCode==='SCHEDULE_CONFLICT_APPROVAL_REQUIRED'&&p.detail);
+  const rec=ps.map(p=>p.recommendedNextStart).filter(Boolean).concat(d.recommendedNextStart?[d.recommendedNextStart]:[]).sort().pop()||'';
+  ird.conf={rec:rec}; irdCloseConf();
+  const why=p=>{ const x=p.detail, out=[];
+    if(x.peakGpm!=null&&x.pumpLimitGpm!=null&&x.peakGpm>x.pumpLimitGpm) out.push('Pump limit exceeded: combined flow reaches '+x.peakGpm+' GPM; the pump limit at operating head is '+x.pumpLimitGpm+' GPM.');
+    if(x.velocityFtPerSec!=null&&x.velocityLimitFps!=null&&x.velocityFtPerSec>x.velocityLimitFps) out.push('Mainline velocity '+Number(x.velocityFtPerSec).toFixed(2)+' ft/s exceeds the '+x.velocityLimitFps+' ft/s limit.');
+    if(!out.length) out.push(p.message);
+    return out.map(t=>'<div style="margin-top:4px;">'+esc(t)+'</div>').join('')
+      +(x.overlaps||[]).map(o=>'<div style="margin-top:4px;color:var(--ink-soft);font-size:14px;">Already running: '+esc(o.zoneId||'')+' \u00b7 '+(o.gpm!=null?esc(o.gpm)+' GPM \u00b7 ':'')+esc(irdT_(o.startIso))+' \u2192 '+(o.endIso?esc(irdT_(o.endIso)):'until closed')+'</div>').join(''); };
+  const body=ps.length?ps.map(p=>'<div style="margin:10px 0;padding:10px 12px;border:1.5px solid #E8C766;border-left:6px solid #B26A00;border-radius:10px;background:#FFF9E8;color:#4a3800;"><b>'+esc(p.zoneId||'')+'</b> \u00b7 your window '+esc(irdT_(p.detail.requestedStartIso,true))+' \u2192 '+esc(irdT_(p.detail.requestedEndIso))+' ('+Number(p.detail.durationMinutes).toFixed(2)+' min, '+esc(p.detail.candidateGpm)+' GPM)'+why(p)+'</div>').join(''):'<div style="margin:10px 0;">'+esc(e.message)+'</div>';
+  const recLine=rec?'<div style="margin:12px 0 4px;font-weight:700;">Recommended next open slot: '+esc(irdT_(rec,true))+'</div><div style="font-size:14px;color:var(--ink-soft);">Nothing has been started. The start time only changes if you approve it.</div>':'<div style="margin:12px 0 4px;font-weight:700;">No later same-day slot is free.</div>';
+  const el=document.createElement('div'); el.id='ird-conf'; el.setAttribute('role','alertdialog'); el.setAttribute('aria-modal','true'); el.setAttribute('aria-labelledby','ird-conf-h');
+  el.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:100000;padding:16px;';
+  el.innerHTML='<div style="background:var(--card,#fff);color:var(--ink,#222);border-radius:14px;max-width:560px;width:100%;max-height:90vh;overflow:auto;padding:20px 22px;box-shadow:0 12px 40px rgba(0,0,0,.35);"><h3 id="ird-conf-h" style="margin:0 0 4px;font-size:19px;">Schedule conflict: approval needed</h3>'+body+recLine
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">'+(rec?'<button class="btn" id="ird-ok" style="width:auto;margin:0" onclick="irdApprove()">Approve '+esc(irdT_(rec))+' and dispatch</button>':'')+'<button class="btn btn-outline" style="width:auto;margin:0" onclick="irdPickTime()">Pick a different time</button><button class="btn btn-outline" style="width:auto;margin:0" onclick="irdCloseConf()">Cancel dispatch</button></div></div>';
+  el.addEventListener('keydown',ev=>{ if(ev.key==='Escape') irdCloseConf(); });
+  document.body.appendChild(el); const f=document.getElementById('ird-ok')||el.querySelector('button'); if(f) f.focus();
+}
+function irdCloseConf(){ const o=document.getElementById('ird-conf'); if(o) o.remove(); }
+function irdApprove(){ const r=ird.conf&&ird.conf.rec; if(r) irdDispatch(r); }
+function irdPickTime(){ irdCloseConf(); ird.step=2; render(); setTimeout(()=>{ const t=document.getElementById('ird-time'); if(t) t.focus(); },0); }
+/* ---------- views ---------- */
+function irdStep1_(){
+  const beds=irdBeds_(); if(!beds) return '<div class="card">'+(IRRR.err?esc(IRRR.err)+' <button class="btn btn-outline" style="width:auto;margin-top:8px" onclick="ird.loaded=false;irdLoad()">Retry</button>':'Loading beds\u2026')+'</div>';
+  const crops=Array.from(new Set(beds.filter(b=>irdOk_(b).ok&&b.cropId).map(b=>b.cropId))).sort();
+  const bar='<div class="ird-bar"><span>Select</span>'+['Block 1','Block 2','Block 3','Block 4'].map(b=>'<button class="btn btn-outline" onclick="irdPick(\'block\',\''+b+'\')">'+b+'</button>').join('')
+    +'<select aria-label="Select a whole zone" onchange="irdPick(\'zone\',this.value);this.value=\'\'"><option value="">Zone\u2026</option>'+['IRR-Z01','IRR-Z02','IRR-Z03','IRR-Z04','IRR-Z05','IRR-Z06'].map(z=>'<option value="'+z+'">'+z.replace('IRR-','Zone ')+'</option>').join('')+'</select>'
+    +'<select aria-label="Select a crop" onchange="irdPick(\'crop\',this.value);this.value=\'\'"><option value="">Crop\u2026</option>'+crops.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join('')+'</select><button class="btn btn-outline" onclick="irdClear()">Clear</button></div>';
+  const blocks=['Block 1','Block 2','Block 3','Block 4'].map(bl=>{ const rows=beds.filter(b=>b.blockId===bl); if(!rows.length) return '';
+    return '<div class="ird-blk"><h4>'+bl+'</h4>'+rows.map(b=>{ const s=irdOk_(b), on=!!ird.sel[b.bedId], cur=s.ok&&irdCuring_(b);
+      return '<label class="ird-bed'+(s.ok?'':' off')+(on?' on':'')+'"><input type="checkbox" '+(on?'checked ':'')+(s.ok?'':'disabled ')+'onchange="irdToggle(\''+esc(b.bedId)+'\')"><b>'+esc(b.bedId)+'</b><span>'+esc(b.cropId||'\u2014')+(b.cohortId?' \u00b7 '+esc(b.cohortId):'')+'</span><span class="chip chip-neutral">'+esc(String(b.zoneId||'no zone').replace('IRR-',''))+'</span>'
+        +(s.ok?(cur?'<span class="chip chip-warn" title="This crop has a curing lockout near harvest. The server checks the dates and refuses if the bed is locked.">Curing lockout applies near harvest</span>':''):'<span class="chip chip-warn">Locked: '+esc(s.why)+'</span>')+'</label>'; }).join('')+'</div>'; }).join('');
+  const sel=Object.keys(ird.sel).length, zs=Object.keys(irdSelZones_()).length;
+  return bar+blocks+'<div class="ird-foot"><span>'+sel+' bed'+(sel===1?'':'s')+' selected'+(sel?' \u00b7 '+zs+' zone'+(zs===1?'':'s'):'')+'</span><button class="btn" style="width:auto;margin:0" '+(!sel||ird.busy?'disabled':'')+' onclick="irdPreview()">'+(ird.busy?'Checking\u2026':'Review zone grouping')+'</button></div>'+(ird.err?'<div class="note" style="color:var(--danger);font-weight:600;">'+esc(ird.err)+'</div>':'');
+}
+function irdZoneCard_(z){
+  const flowBad=z.gpm==null, auto=z.cutoffAuthority&&z.cutoffAuthority!=='TIME_BASED_FALLBACK';
+  return '<div class="card ird-zone"><div class="ird-zh"><b>'+esc(z.zoneId||'Unknown zone')+'</b>'+(z.valveBox?'<span class="chip chip-neutral">'+esc(z.valveBox)+'</span>':'')+'<span class="chip '+(z.wholeZone?'chip-ok':'chip-warn')+'">'+(z.wholeZone?'Whole zone':'Part of zone')+'</span></div>'
+    +'<div class="ird-kv"><div><b>Open ('+(z.openBeds||[]).length+')</b> '+esc((z.openBeds||[]).join(', '))+'</div><div><b>Verify closed ('+(z.verifyClosedBeds||[]).length+')</b> '+esc((z.verifyClosedBeds||[]).join(', ')||'none')+'</div>'+(z.flushBed?'<div><b>Tail flush</b> '+esc(z.flushBed)+'</div>':'')+'</div>'
+    +'<div class="ird-nums"><div><small>Zone demand</small><b>'+(z.totalGallons!=null?Number(z.totalGallons).toLocaleString()+' gal':'Not calculated')+'</b></div><div><small>Delivery</small><b style="'+(flowBad?'color:var(--danger)':'')+'">'+(flowBad?'Flow missing':Number(z.gpm).toFixed(2)+' GPM')+'</b></div><div><small>Runtime</small><b>'+Number(z.minutes).toFixed(2)+' min</b></div><div><small>Window</small><b>'+esc(irdT_(z.scheduledStartTime))+' \u2192 '+esc(irdT_(z.scheduledEndTime))+'</b></div></div>'
+    +(flowBad?'<div class="note" style="color:var(--danger);font-weight:600;">'+esc(z.flowMessage||'Flow rate is missing for this zone.')+'</div>':'')
+    +(z.needsFlowAck?'<div class="note" style="color:#7a4a00;">Flow is an estimate (not every selected bed has a verified GPM). Acknowledge it below to dispatch.</div>':'')
+    +'<div class="ird-cut '+(auto?'ok':'')+'">'+(auto?'Cutoff: '+esc(z.cutoffAuthority):'Time-based cutoff: the worker sets a timer for '+Number(z.minutes).toFixed(2)+' min'+(z.totalGallons!=null?' (target '+Number(z.totalGallons).toLocaleString()+' gal)':''))+'</div></div>';
+}
+function irdStep2_(){
+  const p=ird.prev, zs=(p&&p.zones)||[], probs=(p&&p.problems)||[], other=probs.filter(x=>x.errorCode!=='SCHEDULE_CONFLICT_APPROVAL_REQUIRED'), conf=probs.filter(x=>x.errorCode==='SCHEDULE_CONFLICT_APPROVAL_REQUIRED');
+  const rt=ird.needRt?'<div class="card"><b>Runtime needed</b><div class="note">'+esc(ird.needRt)+'</div>'+Object.keys(irdSelZones_()).sort().map(z=>'<label class="ird-rt">'+esc(z)+' <input type="number" min="1" step="0.01" placeholder="minutes" value="'+esc(ird.zoneMin[z]||'')+'" onchange="irdSetMin(\''+z+'\',this.value)"></label>').join('')+'<button class="btn" style="width:auto;margin:8px 0 0" onclick="irdPreview()">Recalculate</button></div>':'';
+  const wk=(state.workers||[]).map(w=>'<option value="'+esc(w.workerId)+'" '+(w.workerId===ird.worker?'selected':'')+'>'+esc(w.name||w.workerId)+'</option>').join('');
+  const needAck=zs.some(z=>z.needsFlowAck), blocked=!p||!zs.length||other.length||zs.some(z=>z.gpm==null);
+  return '<button class="btn btn-outline" style="width:auto;margin:0 0 10px" onclick="irdBack()">Back to beds</button>'
+    +(p&&p.hydraulicState&&p.hydraulicState!=='ENGINEER_APPROVED'?'<div class="note" style="color:#7a4a00;">Pump and mainline values are '+esc(p.hydraulicState)+'. You can plan and dispatch, but water cannot start in the field until an engineer approves them.</div>':'')
+    +rt+zs.map(irdZoneCard_).join('')
+    +((p&&p.excludedBeds||[]).length?'<div class="note">Left out (not production beds): '+esc(p.excludedBeds.map(x=>x.bedId).join(', '))+'</div>':'')
+    +other.map(x=>'<div class="note" style="color:var(--danger);font-weight:600;">'+esc((x.bedId||x.zoneId||x.workerId||'')+': '+x.message)+'</div>').join('')
+    +(conf.length?'<div class="note" style="color:#7a4a00;font-weight:600;">This start time conflicts with another run. You will be asked to approve a different slot when you dispatch.</div>':'')
+    +'<div class="card ird-sched"><div class="ird-row"><label>Date<input type="date" value="'+esc(ird.date||calToday())+'" onchange="irdSet(\'date\',this.value)"></label><label>Start time<input id="ird-time" type="time" value="'+esc(ird.start)+'" onchange="irdSet(\'start\',this.value)"></label><label>Worker<select onchange="irdSet(\'worker\',this.value)"><option value="">Choose a worker\u2026</option>'+wk+'</select></label></div>'
+    +'<div class="note">Leave start time blank to use the zone\u2019s shift window start. Times are shown in this device\u2019s time zone.</div>'
+    +(needAck?'<label class="ird-ack"><input type="checkbox" '+(ird.ack?'checked ':'')+'onchange="irdSet(\'ack\',this.checked)"> I accept the estimated flow for the part-zone run</label>':'')
+    +'<button class="btn" style="width:auto;margin:10px 0 0" '+(blocked||ird.busy?'disabled':'')+' onclick="irdDispatch()">'+(ird.busy?'Working\u2026':'Validate and dispatch')+'</button></div>';
+}
+function irdHTML(){ if(!ird.loaded&&!IRRR.map) irdLoad(); return '<div class="ird">'+hydStrip_()+(ird.step===2?irdStep2_():irdStep1_())+'</div>'; }
 function irrScreen(){
   if(!irr.data&&!irr.busy&&!irr.error) irrLoad();
   const shell=inner=>`<div class="cal"><div class="cal-top"><h2>Irrigation calendar</h2><button class="btn btn-outline" style="width:auto;margin:0" onclick="goBoard()">Close</button></div>${inner}</div>`;
@@ -6101,9 +6295,9 @@ function irrScreen(){
   const leg=Object.values(IRR_ST).map(([l,c])=>`<span><i style="background:${c}"></i>${l}</span>`).join('');
   return shell(`<div class="cal-cards">${cards}</div>${empty}${ns}${etBan}${wnHTML}<div class="cal-legend" style="margin-bottom:10px">${leg}</div>
   <div class="cal-nav"><button onclick="irrNav(-1)" aria-label="Previous month">‹</button><div class="ttl"><b onclick="mpToggle('irr','${irr.month}')" style="cursor:pointer;" title="Pick a month">${mname} \u25BE</b><span>${items.length} irrigation${items.length===1?'':'s'} scheduled${irr.busy?' · updating…':''}</span></div><button onclick="irrNav(1)" aria-label="Next month">›</button><button onclick="mpToggle('irr','${irr.month}')">Month \u25BE</button><button onclick="irrGoToday()">Today</button></div>${mpPanel('irr',irr.month)}
-  <div class="irr-tabs seg"><button class="${irr.view==='month'?'active':''}" onclick="irrSetView('month')">Calendar month</button><button class="${irr.view==='matrix'?'active':''}" onclick="irrSetView('matrix')">Bed matrix</button><button class="${irr.view==='water'?'active':''}" onclick="irrSetView('water')">Water monitor</button></div>
+  <div class="irr-tabs seg"><button class="${irr.view==='month'?'active':''}" onclick="irrSetView('month')">Calendar month</button><button class="${irr.view==='matrix'?'active':''}" onclick="irrSetView('matrix')">Bed matrix</button><button class="${irr.view==='water'?'active':''}" onclick="irrSetView('water')">Water monitor</button><button class="${irr.view==='dispatch'?'active':''}" onclick="irrSetView('dispatch')">Dispatch</button></div>
   <div class="irr-key">${Array.from(new Set(items.map(x=>irrCat(x.cropId).cat))).sort().map(c=>`<span><i style="background:${IRR_CAT[c]||'#6B6B5E'}"></i>${esc(c)}</span>`).join('')}</div>
-  ${irr.view==='water'?irrWaterMonitorHTML():(irr.view==='matrix'?irrMatrixHTML(items,dim,t):`<div class="cal-grid">${cells}</div>`)}${irr.view==='water'?'':dayBody}
+  ${irr.view==='dispatch'?irdHTML():irr.view==='water'?irrWaterMonitorHTML():(irr.view==='matrix'?irrMatrixHTML(items,dim,t):`<div class="cal-grid">${cells}</div>`)}${irr.view==='water'||irr.view==='dispatch'?'':dayBody}
   <div class="cal-note">Schedule starts on each cohort's verified planting date and repeats at its IRRIGATION_PROFILE frequency until harvest (dry-down rules applied). Frequencies are fixed; each watering's depth follows the ET entered in IRRIGATION_ET_DAILY, shown as gallons and valve minutes. Assigning starts Irrigation tasks for the chosen beds and workers.</div>`);
 }
 
@@ -7672,7 +7866,7 @@ function mgrRefreshBtn_(){
 function mgrTopbar_(brand, sub, extra){
   const cur=mgrCurrent_();
   const nav=[['ranch','Ranch Layout','goRanch()'],['board','Daily Board','goBoard()'],['review','Manager review','goManagerReview()'],
-    ...(zoneOvCan()?[['irr','Irrigation runs','openIrrReview()']]:[]),
+    ...(zoneOvCan()?[['irr','Irrigation runs','openIrrReview()']]:[]),...(hydCanSee_()?[['hyd','Hydraulic approval','openHyd()']]:[]),
     ['planning','Season Planning','goPlanning()'],['operation','Operation Planner',"goPlanning();setPMode('operation')"],
     ['team','Team','openTeam()'],['labor','Labor hours','openLabor()']];
   const btns=nav.map(function(x){
