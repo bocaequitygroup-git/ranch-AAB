@@ -5924,6 +5924,13 @@ function irrNeedsRuntime_(err,res){
   const f=res&&(res.failed||[]).find(x=>x&&(x.errorCode==='RUNTIME_UNAVAILABLE'||/No calculated runtime/.test(JSON.stringify(x))));
   return f?String(f.message||'Some beds have no calculated runtime.'):'';
 }
+/* The selected date is not on the bed's crop calendar (calendar = planting date forward). The server never blocks the manager: it offers the runtime of the nearest scheduled
+ * watering and asks: change the date, or continue? Returns the message, or ''. */
+function irrNeedsUnscheduled_(err,res){
+  if(err && err.code==='DATE_NOT_SCHEDULED') return String(err.message||'');
+  const f=res&&[...(res.failed||[]),...(res.problems||[])].find(x=>x&&(x.errorCode==='DATE_NOT_SCHEDULED'||/DATE_NOT_SCHEDULED/.test(JSON.stringify(x))));
+  return f?String(f.message||'This date is not scheduled for the selected bed.'):'';
+}
 /* Server asks for the manager's acknowledgement of an ESTIMATED flow (a partial-zone run). Returns the message, or ''. */
 function irrNeedsFlowAck_(err,res){
   if(err && err.code==='FLOW_ESTIMATE_ACKNOWLEDGEMENT_REQUIRED') return String(err.message||'');
@@ -5934,9 +5941,14 @@ function irrNeedsFlowAck_(err,res){
    acknowledgement (confirm). Nothing is sent again unless the manager answers; cancelling assigns nothing. */
 async function irrRuntimeCall_(action,payload,timeoutMs){
   let p=payload, res=null, err=null;
-  for(let attempt=0; attempt<3; attempt++){
+  for(let attempt=0; attempt<5; attempt++){
     res=null; err=null;
     try{ res=await apiCall(action,p,timeoutMs); }catch(e){ err=e; }
+    const uns=irrNeedsUnscheduled_(err,res);
+    if(uns && p.unscheduledDateAcknowledged!==true){
+      if(!window.confirm(uns+'\n\nOK = continue with this date.\nCancel = go back and change the date.')) throw apiError('Nothing was assigned. Change the date and try again.');
+      p=Object.assign({},p,{unscheduledDateAcknowledged:true}); continue;
+    }
     const need=irrNeedsRuntime_(err,res);
     if(need){
       const raw=window.prompt(need+'\n\nEnter the runtime in minutes for those beds only:','');
@@ -6207,7 +6219,7 @@ function irdToggle(id){ if(ird.sel[id]) delete ird.sel[id]; else ird.sel[id]=tru
 function irdClear(){ ird.sel={}; irdReset_(); render(); }
 function irdPick(kind,val){ if(!val) return; (irdBeds_()||[]).forEach(b=>{ if(!irdOk_(b).ok) return; const hit=kind==='block'?b.blockId===val:kind==='zone'?b.zoneId===val:b.cropId===val; if(hit) ird.sel[b.bedId]=true; }); irdReset_(); render(); }
 function irdPayload_(dry){ const zr={}; Object.keys(ird.zoneMin).forEach(z=>{ const m=Number(ird.zoneMin[z]); if(m>0) zr[z]=m; });
-  return { bedIds:Object.keys(ird.sel), date:ird.date||calToday(), startTime:ird.start||undefined, workerIds:ird.worker?[ird.worker]:[], flowEstimateAcknowledged:ird.ack, zoneRuntimes:Object.keys(zr).length?zr:undefined, dryRun:dry }; }
+  return { bedIds:Object.keys(ird.sel), date:ird.date||calToday(), startTime:ird.start||undefined, workerIds:ird.worker?[ird.worker]:[], flowEstimateAcknowledged:ird.ack, zoneRuntimes:Object.keys(zr).length?zr:undefined, unscheduledDateAcknowledged:ird.unsched===true||undefined, dryRun:dry }; }
 async function irdPreview(){
   if(ird.busy) return; if(!Object.keys(ird.sel).length){ toast('Choose at least one bed.'); return; }
   ird.busy=true; ird.err=''; render();
@@ -6227,12 +6239,16 @@ async function irdDispatch(approvedIso){
     const p=irdPayload_(false); if(approvedIso){ p.alternativeSlotApproved=true; p.approvedStartTime=approvedIso; }
     const r=await apiCall('assign-irrigation',p,60000), adv=advisoryLines_(advisoriesOf_(r)), auth=irrAuthLines_(r);
     const msg='Irrigation dispatched: '+r.created+' task'+(r.created===1?'':'s')+' in '+((r.zoneOperations||[]).length||Object.keys(irdSelZones_()).length)+' zone operation'+(((r.zoneOperations||[]).length||1)===1?'':'s')+'.';
-    ird.sel={}; ird.step=1; ird.start=''; ird.ack=false; ird.zoneMin={}; irdReset_(); ird.busy=false;
+    ird.sel={}; ird.step=1; ird.start=''; ird.ack=false; ird.unsched=false; ird.zoneMin={}; irdReset_(); ird.busy=false;
     if(adv.length||auth.length) assignDialog('Irrigation dispatched',[msg].concat(auth),{tone:'ok',advisories:adv}); else toast(msg);
     irrLoad(true); render();
   }catch(e){
     ird.busy=false;
     if(e.code==='SCHEDULE_CONFLICT_APPROVAL_REQUIRED'||e.code==='NO_SAME_DAY_SLOT'){ irdConflict_(e); render(); return; }
+    if(e.code==='DATE_NOT_SCHEDULED'){
+      if(window.confirm(String(e.message||'This date is not scheduled.')+'\n\nOK = continue with this date.\nCancel = go back and change the date.')){ ird.unsched=true; return irdDispatch(approvedIso); }
+      ird.err='Nothing was dispatched. Change the date and try again.'; render(); return;
+    }
     if(e.code==='RUNTIME_UNAVAILABLE'){ ird.needRt=e.message; ird.prev=null; }
     else ird.err=e.message||'Could not dispatch irrigation.';
     render(); toast(e.message||'Could not dispatch irrigation.',6000);
