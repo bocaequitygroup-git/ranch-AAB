@@ -6148,7 +6148,7 @@ function hydRender_(){
   let body='';
   if(!d) body=hyd.busy?'<div class="note">Loading\u2026</div>':'';
   else{
-    const s=HYD_ST[d.state]||[d.state,'chip-neutral'], ok=d.state==='ENGINEER_APPROVED', canApprove=eng&&d.complete&&!d.errorCode&&!hyd.busy;
+    const s=HYD_ST[d.state]||[d.state,'chip-neutral'], ok=d.state==='ENGINEER_APPROVED', canApprove=d.complete&&!d.errorCode&&!hyd.busy;   // managers and founders approve through the inline engineer ID + PIN dialog
     body='<div class="card"><span class="chip '+s[1]+'" style="font-size:15px;">'+esc(s[0])+'</span>'
       +'<div style="margin-top:8px;line-height:1.45;">'+(ok?'Capacity and mainline velocity are enforced, and live water starts are allowed.':'Capacity and velocity are advisory and <b>live water starts are blocked</b> (HYDRAULIC_NOT_APPROVED). Planning and dispatch still work.')+'</div></div>'
       +'<div class="card"><b>Values on IRRIGATION_MASTER</b><div class="ird-nums"><div><small>Pump max at operating head</small><b>'+(d.operatingPointMaxGpm!=null?esc(d.operatingPointMaxGpm)+' GPM':'Not entered')+'</b></div><div><small>Mainline internal diameter</small><b>'+(d.mainlineDiameterIn!=null?esc(d.mainlineDiameterIn)+' in':'Not entered')+'</b></div></div>'
@@ -6157,8 +6157,8 @@ function hydRender_(){
       +'<div class="card"><b>Approval record</b>'+(ok?'<div style="margin-top:6px;">Approved by <b>'+esc(d.approvedBy)+'</b>'+(d.approvedAt?' on '+esc(String(d.approvedAt).slice(0,16).replace('T',' ')):'')+'</div><div class="note">Bound to exactly '+esc(d.operatingPointMaxGpm)+' GPM and '+esc(d.mainlineDiameterIn)+' in. Changing either value on IRRIGATION_MASTER voids this approval automatically.</div>':'<div class="note">No valid engineer approval on file.</div>')+'</div>'
       +((d.errorCode||d.message)?'<div class="note" style="color:#7a4a00;font-weight:600;">'+esc(d.message||d.errorCode)+'</div>':'')
       +'<div class="card"><b>Change status</b>'
-      +'<button class="btn" style="width:auto;margin:10px 0 4px" '+(canApprove?'':'disabled')+' onclick="hydSet(\'ENGINEER_APPROVED\')">Approve as engineer</button>'
-      +(eng?(d.complete?'':'<div class="note">Approval needs both values.</div>'):'<div class="note">Only an engineer can approve (ENGINEER_APPROVAL_REQUIRED). Ask the engineer to open this screen.</div>')
+      +'<button class="btn" style="width:auto;margin:10px 0 4px" '+(canApprove?'':'disabled')+' onclick="hydSet(\'ENGINEER_APPROVED\')">'+(eng?'Approve as engineer':'Approve with engineer PIN')+'</button>'
+      +(d.complete?'':'<div class="note">Approval needs both values.</div>')+(eng?'':'<div class="note">An engineer must verify. You will be asked for the engineer\'s ID and PIN, and you stay signed in as yourself.</div>')
       +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;"><select aria-label="Source of the provisional values" onchange="hydSetSource(this.value)"><option value="PROVISIONAL_ZONE_GPM" '+(hyd.source==='PROVISIONAL_ZONE_GPM'?'selected':'')+'>Source: zone GPM</option><option value="MANAGER_ENTERED" '+(hyd.source==='MANAGER_ENTERED'?'selected':'')+'>Source: manager entered</option></select>'
       +'<button class="btn btn-outline" style="width:auto;margin:0" '+(d.complete&&!hyd.busy?'':'disabled')+' onclick="hydSet(\'PROVISIONAL\')">Mark provisional</button>'
       +'<button class="btn btn-outline" style="width:auto;margin:0" '+(hyd.busy?'disabled':'')+' onclick="hydSet(\'DESIGN_PENDING\')">Reset to design pending</button></div>'
