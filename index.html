@@ -6122,10 +6122,19 @@ async function hydSet(status){
   if(status==='ENGINEER_APPROVED') q='Approve '+d.operatingPointMaxGpm+' GPM pump capacity at operating head and a '+d.mainlineDiameterIn+' in mainline internal diameter as an engineer?\n\nThe approval is bound to exactly these values. Changing either value voids it.';
   else if(d.state==='ENGINEER_APPROVED') q='This removes the engineer approval. Live water starts will be blocked until an engineer approves again. Continue?';
   else q='Set the hydraulic status to '+status.replace('_',' ').toLowerCase()+'?';
-  if(!confirm(q)) return;
+  const approving=status==='ENGINEER_APPROVED';
+  // An engineer approves directly (one confirm). A manager or founder gets the inline Engineer ID + PIN dialog and stays signed in as themselves.
+  if(!(approving&&VposStepUp.needsStepUp(state.role,'Engineer'))&&!confirm(q)) return;
   hyd.err=''; hyd.msg=''; hyd.busy=true; hydRender_();
-  try{ const r=await apiCall('set-hydraulic-status',{status:status,source:status==='PROVISIONAL'?hyd.source:undefined},30000); hyd.msg='Status set to '+String(r.status||status).replace('_',' ').toLowerCase()+'.'; }
-  catch(e){ hyd.err=e.code==='ENGINEER_APPROVAL_REQUIRED'?'Only an engineer can approve the pump and mainline values. Nothing changed.':(e.message||'Could not change the status.'); }
+  const hydCall=creds=>apiCall('set-hydraulic-status',Object.assign({status:status,source:status==='PROVISIONAL'?hyd.source:undefined},creds||{}),30000);
+  try{
+    const r=approving
+      ? await requestStepUpVerification({ requiredRole:'Engineer', sessionRole:state.role, sessionName:state.name, actionLabel:'Approve hydraulic baseline',
+          summary:'Approve '+d.operatingPointMaxGpm+' GPM pump capacity at operating head and a '+d.mainlineDiameterIn+' in mainline internal diameter. The approval is bound to exactly these values.', call:hydCall })
+      : await hydCall(null);
+    hyd.msg='Status set to '+String(r.status||status).replace('_',' ').toLowerCase()+'.'+(r.viaStepUp&&r.approvedByName?' Approved by '+r.approvedByName+'.':'');
+  }
+  catch(e){ if(!VposStepUp.isCancel(e)) hyd.err=e.code==='ENGINEER_APPROVAL_REQUIRED'?'Only an engineer can approve the pump and mainline values. Nothing changed.':(e.message||'Could not change the status.'); }
   await hydLoad();
 }
 function hydStrip_(){
@@ -9870,6 +9879,172 @@ if(restoreSession()){
   if(!IS_DEMO) try{ fetch(WEB_APP_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'ping'}),redirect:'follow'}).catch(()=>{}); }catch(e){}
 }
 </script>
+<!-- ===== VPOS inline step-up verification (shared block; identical in every app) =====
+     requestStepUpVerification(options) asks an Engineer (or Manager) for their ID and PIN on the current screen, adds
+     verifier_user_id + verifier_pin to the request, and leaves the signed-in session exactly as it was.
+     It never reads or writes localStorage / sessionStorage and never touches the session token.
+
+     options:
+       requiredRole  'Engineer' | 'Manager'  (Manager also accepts Founder)
+       sessionRole   the signed-in user's role as the app knows it
+       sessionName   optional, shown as "You stay signed in as ..."
+       actionLabel   short title, e.g. 'Approve hydraulic baseline'
+       summary       one sentence, e.g. 'Approve 150 GPM pump capacity and a 4.026 in mainline.'
+       call(creds)   the app's own API call. creds is null (no step-up needed) or { verifier_user_id, verifier_pin }.
+                     Merge creds into the existing payload. May throw (error.code) or return { ok:false, code } like the worker app does.
+     Resolves with whatever call() returned once it succeeds. Rejects with code STEPUP_CANCELLED if the person cancels
+     (use VposStepUp.isCancel(err) to ignore it quietly). Any other failure is passed through unchanged. -->
+<style>
+dialog.vsu{border:1px solid #c9d1cc;border-radius:10px;padding:0;width:min(420px,calc(100vw - 24px));max-width:none;background:#fff;color:#1c2823;font:inherit;box-shadow:0 12px 40px rgba(0,0,0,.28)}
+dialog.vsu::backdrop{background:rgba(18,26,22,.55)}
+.vsu-in{padding:18px 18px 16px;display:flex;flex-direction:column;gap:12px}
+.vsu-badge{align-self:flex-start;font-size:12.5px;font-weight:700;padding:4px 10px;border-radius:999px;background:#fdf0cf;color:#5f4300;border:1px solid #e3c36a}
+.vsu-title{margin:0;font-size:17px;font-weight:700;line-height:1.3}
+.vsu-sum{margin:0;font-size:14px;line-height:1.45;color:#3a4741;max-width:60ch}
+.vsu-f{display:flex;flex-direction:column;gap:5px;font-size:13.5px;font-weight:600}
+.vsu-f input{font:inherit;font-weight:400;font-size:16px;height:44px;padding:0 12px;border:1px solid #8b9791;border-radius:8px;background:#fff;color:inherit;box-sizing:border-box;width:100%}
+.vsu-f input:focus-visible,.vsu-btn:focus-visible{outline:3px solid #2b6cb0;outline-offset:2px}
+.vsu-err{margin:0;min-height:1.3em;font-size:13.5px;font-weight:600;color:#a3170f}
+.vsu-note{margin:0;font-size:12.5px;color:#55625b}
+.vsu-bar{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.vsu-btn{font:inherit;font-weight:700;font-size:15px;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid #2d3b34;cursor:pointer}
+.vsu-btn.go{background:#24382e;color:#fff}
+.vsu-btn.no{background:#fff;color:#24382e}
+.vsu-btn[disabled]{opacity:.55;cursor:default}
+@media (prefers-color-scheme:dark){
+  dialog.vsu{background:#1d2622;color:#e8eeea;border-color:#46544d}
+  .vsu-sum{color:#c3cdc7}.vsu-note{color:#a5b1aa}.vsu-err{color:#ff9a90}
+  .vsu-badge{background:#4a3a0e;color:#ffe2a0;border-color:#8a6d1c}
+  .vsu-f input{background:#141b18;border-color:#6d7b74;color:#e8eeea}
+  .vsu-btn{border-color:#9db0a6}.vsu-btn.go{background:#d9eadf;color:#12201a}.vsu-btn.no{background:transparent;color:#e8eeea}
+}
+@media (max-width:480px){.vsu-bar{flex-direction:column-reverse}.vsu-btn{width:100%}}
+</style>
+<script>
+(function () {
+  if (window.VposStepUp) return;
+  var STEP = { STEPUP_REQUIRED: 1, STEPUP_FAILED: 1, STEPUP_LOCKED: 1, STEPUP_ROLE_INVALID: 1 };   // refusals that keep the modal open
+  var lastVerifierId = '';          // in memory only, for this page load. The PIN is never kept.
+
+  function roleOk(sessionRole, need) {
+    var s = String(sessionRole || '').trim().toLowerCase(), n = String(need || '').trim().toLowerCase();
+    if (!s) return false;
+    return n === 'manager' ? (s === 'manager' || s === 'founder') : s === n;
+  }
+  function stepErr(code, message) { var e = new Error(message || 'Verification cancelled.'); e.code = code; return e; }
+
+  /* Runs the app's call once and sorts the outcome: success, a step-up refusal, or some other failure. */
+  async function attempt(call, creds) {
+    try {
+      var res = await call(creds);
+      if (res && res.ok === false) return { failed: true, code: String(res.code || ''), message: String(res.error || res.message || ''), res: res };
+      return { failed: false, res: res };
+    } catch (e) {
+      return { failed: true, code: String(e && e.code || ''), message: String(e && e.message || ''), err: e };
+    }
+  }
+  function passThrough(a) { if (a.err) throw a.err; return a.res; }
+
+  function needLabel(need) { return String(need).toLowerCase() === 'manager' ? 'Manager' : 'Engineer'; }
+
+  async function request(opts) {
+    opts = opts || {};
+    var need = needLabel(opts.requiredRole);
+    var first = null;
+    if (roleOk(opts.sessionRole, need)) {
+      var a = await attempt(opts.call, null);
+      if (!a.failed) return a.res;
+      if (!STEP[a.code]) return passThrough(a);          // a normal refusal: not our business
+      first = a;                                          // server says a step-up is needed after all (role changed): ask now
+    }
+    return openModal(opts, need, first);
+  }
+
+  var dlg = null, els = null, active = null;
+  function build() {
+    dlg = document.createElement('dialog');
+    dlg.className = 'vsu';
+    dlg.setAttribute('aria-labelledby', 'vsuTitle');
+    dlg.innerHTML =
+      '<div class="vsu-in">' +
+      '<span class="vsu-badge" id="vsuBadge"></span>' +
+      '<h2 class="vsu-title" id="vsuTitle"></h2>' +
+      '<p class="vsu-sum" id="vsuSum"></p>' +
+      '<label class="vsu-f"><span id="vsuIdLbl"></span><input id="vsuId" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label>' +
+      '<label class="vsu-f"><span>PIN</span><input id="vsuPin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12"></label>' +
+      '<p class="vsu-err" id="vsuErr" role="alert" aria-live="assertive"></p>' +
+      '<p class="vsu-note" id="vsuNote"></p>' +
+      '<div class="vsu-bar"><button type="button" class="vsu-btn no" id="vsuNo">Cancel</button><button type="button" class="vsu-btn go" id="vsuGo">Verify and continue</button></div>' +
+      '</div>';
+    document.body.appendChild(dlg);
+    els = { badge: dlg.querySelector('#vsuBadge'), title: dlg.querySelector('#vsuTitle'), sum: dlg.querySelector('#vsuSum'), idLbl: dlg.querySelector('#vsuIdLbl'),
+            id: dlg.querySelector('#vsuId'), pin: dlg.querySelector('#vsuPin'), err: dlg.querySelector('#vsuErr'), note: dlg.querySelector('#vsuNote'),
+            no: dlg.querySelector('#vsuNo'), go: dlg.querySelector('#vsuGo') };
+    els.go.addEventListener('click', submit);
+    els.no.addEventListener('click', function () { finish('cancel'); });
+    dlg.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && ev.target && ev.target.tagName === 'INPUT') { ev.preventDefault(); submit(); } });
+    dlg.addEventListener('cancel', function (ev) { ev.preventDefault(); if (!active.busy) finish('cancel'); });   // Escape
+  }
+
+  function setBusy(on) {
+    active.busy = on;
+    els.go.disabled = on; els.no.disabled = on; els.id.disabled = on; els.pin.disabled = on;
+    els.go.textContent = on ? 'Verifying\u2026' : 'Verify and continue';
+  }
+  function showError(msg) { els.err.textContent = msg || ''; }
+
+  function openModal(opts, need, first) {
+    return new Promise(function (resolve, reject) {
+      if (!dlg) build();
+      if (active) { reject(stepErr('STEPUP_BUSY', 'A verification is already open.')); return; }
+      active = { opts: opts, need: need, resolve: resolve, reject: reject, busy: false };
+      els.badge.textContent = need + ' verification required';
+      els.title.textContent = opts.actionLabel || (need + ' sign-off');
+      els.sum.textContent = opts.summary || '';
+      els.sum.style.display = opts.summary ? '' : 'none';
+      els.idLbl.textContent = need + ' ID';
+      els.id.value = lastVerifierId; els.pin.value = '';
+      els.note.textContent = (opts.sessionName ? 'You stay signed in as ' + opts.sessionName + '. ' : 'You stay signed in. ') + 'This ID and PIN are used for this one action only.';
+      showError(first && first.message ? first.message : '');
+      setBusy(false);
+      if (!dlg.open) dlg.showModal();
+      (els.id.value ? els.pin : els.id).focus();
+    });
+  }
+
+  async function submit() {
+    if (!active || active.busy) return;
+    var id = els.id.value.trim(), pin = els.pin.value;
+    if (!id || !pin) { showError('Enter the ' + active.need + ' ID and PIN.'); (id ? els.pin : els.id).focus(); return; }
+    showError(''); setBusy(true);
+    var a = await attempt(active.opts.call, { verifier_user_id: id, verifier_pin: pin });
+    els.pin.value = '';                                   // the PIN never outlives the attempt
+    if (!a.failed) { lastVerifierId = id; finish('ok', a); return; }
+    if (STEP[a.code]) {                                   // wrong ID/PIN, locked, wrong role: stay here and let them retry
+      setBusy(false); showError(a.message || 'That ID or PIN was not accepted.'); els.pin.focus(); return;
+    }
+    finish('other', a);                                   // the verifier was fine but the action itself was refused: close and show the app's own error
+  }
+
+  function finish(kind, a) {
+    var cur = active; active = null;
+    els.pin.value = ''; showError('');
+    if (dlg.open) dlg.close();
+    if (kind === 'ok') cur.resolve(a.res);
+    else if (kind === 'other') { if (a.err) cur.reject(a.err); else cur.resolve(a.res); }
+    else cur.reject(stepErr('STEPUP_CANCELLED', 'Verification cancelled.'));
+  }
+
+  window.VposStepUp = {
+    request: request,
+    needsStepUp: function (sessionRole, requiredRole) { return !roleOk(sessionRole, needLabel(requiredRole)); },
+    isCancel: function (e) { return !!e && e.code === 'STEPUP_CANCELLED'; }
+  };
+  window.requestStepUpVerification = request;
+})();
+</script>
+<!-- ===== end VPOS inline step-up verification ===== -->
+
 </body>
 </html>
 
