@@ -5924,13 +5924,6 @@ function irrNeedsRuntime_(err,res){
   const f=res&&(res.failed||[]).find(x=>x&&(x.errorCode==='RUNTIME_UNAVAILABLE'||/No calculated runtime/.test(JSON.stringify(x))));
   return f?String(f.message||'Some beds have no calculated runtime.'):'';
 }
-/* The selected date is not on the bed's crop calendar (calendar = planting date forward). The server never blocks the manager: it offers the runtime of the nearest scheduled
- * watering and asks: change the date, or continue? Returns the message, or ''. */
-function irrNeedsUnscheduled_(err,res){
-  if(err && err.code==='DATE_NOT_SCHEDULED') return String(err.message||'');
-  const f=res&&[...(res.failed||[]),...(res.problems||[])].find(x=>x&&(x.errorCode==='DATE_NOT_SCHEDULED'||/DATE_NOT_SCHEDULED/.test(JSON.stringify(x))));
-  return f?String(f.message||'This date is not scheduled for the selected bed.'):'';
-}
 /* Server asks for the manager's acknowledgement of an ESTIMATED flow (a partial-zone run). Returns the message, or ''. */
 function irrNeedsFlowAck_(err,res){
   if(err && err.code==='FLOW_ESTIMATE_ACKNOWLEDGEMENT_REQUIRED') return String(err.message||'');
@@ -5941,14 +5934,9 @@ function irrNeedsFlowAck_(err,res){
    acknowledgement (confirm). Nothing is sent again unless the manager answers; cancelling assigns nothing. */
 async function irrRuntimeCall_(action,payload,timeoutMs){
   let p=payload, res=null, err=null;
-  for(let attempt=0; attempt<5; attempt++){
+  for(let attempt=0; attempt<3; attempt++){
     res=null; err=null;
     try{ res=await apiCall(action,p,timeoutMs); }catch(e){ err=e; }
-    const uns=irrNeedsUnscheduled_(err,res);
-    if(uns && p.unscheduledDateAcknowledged!==true){
-      if(!window.confirm(uns+'\n\nOK = continue with this date.\nCancel = go back and change the date.')) throw apiError('Nothing was assigned. Change the date and try again.');
-      p=Object.assign({},p,{unscheduledDateAcknowledged:true}); continue;
-    }
     const need=irrNeedsRuntime_(err,res);
     if(need){
       const raw=window.prompt(need+'\n\nEnter the runtime in minutes for those beds only:','');
@@ -6219,7 +6207,7 @@ function irdToggle(id){ if(ird.sel[id]) delete ird.sel[id]; else ird.sel[id]=tru
 function irdClear(){ ird.sel={}; irdReset_(); render(); }
 function irdPick(kind,val){ if(!val) return; (irdBeds_()||[]).forEach(b=>{ if(!irdOk_(b).ok) return; const hit=kind==='block'?b.blockId===val:kind==='zone'?b.zoneId===val:b.cropId===val; if(hit) ird.sel[b.bedId]=true; }); irdReset_(); render(); }
 function irdPayload_(dry){ const zr={}; Object.keys(ird.zoneMin).forEach(z=>{ const m=Number(ird.zoneMin[z]); if(m>0) zr[z]=m; });
-  return { bedIds:Object.keys(ird.sel), date:ird.date||calToday(), startTime:ird.start||undefined, workerIds:ird.worker?[ird.worker]:[], flowEstimateAcknowledged:ird.ack, zoneRuntimes:Object.keys(zr).length?zr:undefined, unscheduledDateAcknowledged:ird.unsched===true||undefined, dryRun:dry }; }
+  return { bedIds:Object.keys(ird.sel), date:ird.date||calToday(), startTime:ird.start||undefined, workerIds:ird.worker?[ird.worker]:[], flowEstimateAcknowledged:ird.ack, zoneRuntimes:Object.keys(zr).length?zr:undefined, dryRun:dry }; }
 async function irdPreview(){
   if(ird.busy) return; if(!Object.keys(ird.sel).length){ toast('Choose at least one bed.'); return; }
   ird.busy=true; ird.err=''; render();
@@ -6239,16 +6227,12 @@ async function irdDispatch(approvedIso){
     const p=irdPayload_(false); if(approvedIso){ p.alternativeSlotApproved=true; p.approvedStartTime=approvedIso; }
     const r=await apiCall('assign-irrigation',p,60000), adv=advisoryLines_(advisoriesOf_(r)), auth=irrAuthLines_(r);
     const msg='Irrigation dispatched: '+r.created+' task'+(r.created===1?'':'s')+' in '+((r.zoneOperations||[]).length||Object.keys(irdSelZones_()).length)+' zone operation'+(((r.zoneOperations||[]).length||1)===1?'':'s')+'.';
-    ird.sel={}; ird.step=1; ird.start=''; ird.ack=false; ird.unsched=false; ird.zoneMin={}; irdReset_(); ird.busy=false;
+    ird.sel={}; ird.step=1; ird.start=''; ird.ack=false; ird.zoneMin={}; irdReset_(); ird.busy=false;
     if(adv.length||auth.length) assignDialog('Irrigation dispatched',[msg].concat(auth),{tone:'ok',advisories:adv}); else toast(msg);
     irrLoad(true); render();
   }catch(e){
     ird.busy=false;
     if(e.code==='SCHEDULE_CONFLICT_APPROVAL_REQUIRED'||e.code==='NO_SAME_DAY_SLOT'){ irdConflict_(e); render(); return; }
-    if(e.code==='DATE_NOT_SCHEDULED'){
-      if(window.confirm(String(e.message||'This date is not scheduled.')+'\n\nOK = continue with this date.\nCancel = go back and change the date.')){ ird.unsched=true; return irdDispatch(approvedIso); }
-      ird.err='Nothing was dispatched. Change the date and try again.'; render(); return;
-    }
     if(e.code==='RUNTIME_UNAVAILABLE'){ ird.needRt=e.message; ird.prev=null; }
     else ird.err=e.message||'Could not dispatch irrigation.';
     render(); toast(e.message||'Could not dispatch irrigation.',6000);
@@ -8000,6 +7984,18 @@ function ir2Active_(r){
 }
 
 /* Issues & outliers. Issues come from worker notes; outliers from volume or runtime well above the median of loaded runs. */
+/* Water-timer facts and post-irrigation answers, as written by completeActivity (FIELD_ACTIVITY_LOG). Read-only. */
+function ir2Water_(r){
+  const num=v=>(v===''||v==null||!isFinite(Number(v)))?null:Number(v);
+  const isIrr=String(r.Activity_Name||'').trim()==='Irrigation';
+  const hyd=num(r.Hydraulic_Runtime_Minutes), auth=num(r.Authorized_Runtime_Minutes);
+  const closed=String(r.Water_Flow_Status||'').trim().toUpperCase()==='CLOSED'&&!!String(r.Physical_Closure_Confirmed_At||'').trim();
+  return {isIrr:isIrr,hyd:hyd,auth:auth,closed:closed,
+    early:isIrr&&closed&&auth!=null&&hyd!=null&&hyd<auth-1,
+    overrun:String(r.Overrun_Flag||'').toUpperCase()==='TRUE',
+    findings:String(r.Inspection_Findings||'').split(' | ').map(x=>x.trim()).filter(Boolean),
+    inspNotes:String(r.Inspection_Notes||'').trim()};
+}
 function ir2Derive_(r,medGal,medMin){
   const gal=Number(r.Quantity), act=ir2Active_(r), reports=[], outliers=[];
   const cleared=!!String(r.Outlier_Cleared_Date||'').trim();
@@ -8007,8 +8003,17 @@ function ir2Derive_(r,medGal,medMin){
   if(act.min!=null&&act.min>IR2_LONG_MIN) reports.push({kind:'LONG',text:'Recorded duration '+act.min+' min (over '+IR2_LONG_MIN+'). Check whether the session was left open.'});
   if(medGal&&gal>IR2_OUTLIER_X*medGal) outliers.push({kind:'OUTLIER',text:'Volume '+ir2N(gal)+' gal, over twice the median run ('+ir2N(medGal)+' gal)'});
   if(medMin&&act.min!=null&&act.min>IR2_OUTLIER_X*medMin) outliers.push({kind:'OUTLIER',text:'Recorded minutes '+act.min+', over twice the median run ('+ir2N(medMin)+' min)'});
+  const w=ir2Water_(r);
+  if(w.early) reports.push({kind:'EARLY_STOP',text:'Water stopped early: closed after '+ir2N(w.hyd,2)+' of '+w.auth+' min planned'});
+  if(w.overrun) reports.push({kind:'OVERRUN',text:'Water closed after the cutoff'});
+  w.findings.forEach(f=>{
+    if(/Far end reached: NO/i.test(f)) reports.push({kind:'INSPECTION',text:'Far end of the bed not reached'});
+    const m=/Distribution: (POOR|UNEVEN)/i.exec(f); if(m) reports.push({kind:'INSPECTION',text:'Distribution along the bed: '+m[1].toLowerCase()});
+    if(/Leaks: YES/i.test(f)) reports.push({kind:'INSPECTION',text:'Leak seen in the post-irrigation check'});
+    if(/Blockages: YES/i.test(f)) reports.push({kind:'INSPECTION',text:'Blockage seen in the post-irrigation check'});
+  });
   const verified=!!String(r.Verified_Date||'').trim(), checked=!!String(r.Checked_Date||'').trim();
-  return {r,gal:isFinite(gal)?gal:null,act,
+  return {r,w,gal:isFinite(gal)?gal:null,act,
     issues:reports.concat(cleared?[]:outliers),
     outlierOpen:outliers.length>0&&!cleared, cleared,
     zone:ir2ZoneOf_(r.Bed_ID),
@@ -8047,7 +8052,7 @@ function openIrrReview(){
  * The planned numbers are never stored on the run, so they are read from the irrigation calendar for the run's day (same numbers the worker card showed:
  * bed gallons, zone run minutes, net depth). Nothing here writes: the original target is only displayed next to what the worker recorded. A run with no
  * calendar entry (off-schedule) simply shows "No calendar target". IR2.tgt[logId] = {st:'loading'|'ok'|'none'|'err', ...}. */
-IR2.tgt={}; IR2.calDay={};
+IR2.tgt={}; IR2.calDay={}; IR2.req={};
 function ir2LocalDay_(v){ const d=new Date(v); if(isNaN(d)) return ''; const p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); }
 function ir2ShiftDay_(day,n){ const d=new Date(day+'T12:00:00'); d.setDate(d.getDate()+n); return ir2LocalDay_(d); }
 async function ir2LoadTarget_(logId){
@@ -8074,14 +8079,98 @@ function ir2CompareHtml_(d){
     return `<b${big?' class="irr-over"':''}>${x>0?'+':''}${ir2N(x,dp)} ${unit}${pct!=null?' ('+(x>0?'+':'')+ir2N(pct,1)+'%)':''}</b>`; };
   const long=d.act.min!=null&&d.act.min>IR2_LONG_MIN;
   const rows=`<tr><td>Water</td><td>${t.gal!=null?ir2N(t.gal,1)+' gal':'—'}</td><td>${d.gal!=null?ir2N(d.gal,1)+' gal':'—'}</td><td>${diff(d.gal,t.gal,'gal',1)}</td></tr>
-    <tr><td>Runtime</td><td>${t.min!=null?t.min+' min':'—'}</td><td>${d.act.min!=null?d.act.min+' min':'—'}</td><td>${long?'<span class="sub">not compared: over '+IR2_LONG_MIN+' min usually means the session was left open</span>':diff(d.act.min,t.min,'min',0)}</td></tr>`;
+    <tr><td>${d.w&&d.w.hyd!=null?'Water runtime':'Runtime'}</td><td>${t.min!=null?t.min+' min':'—'}</td><td>${d.w&&d.w.hyd!=null?ir2N(d.w.hyd,2)+' min':(d.act.min!=null?d.act.min+' min':'—')}</td><td>${d.w&&d.w.hyd!=null?diff(d.w.hyd,t.min,'min',1):(long?'<span class="sub">not compared: over '+IR2_LONG_MIN+' min usually means the session was left open</span>':diff(d.act.min,t.min,'min',0))}</td></tr>`;
   return `<div class="sub irr-sec">Target vs actual</div>
     <table class="irr-cmp"><thead><tr><th></th><th>Planned</th><th>Recorded</th><th>Difference</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="sub">${t.depth!=null?'Target depth '+esc(t.depth)+' in net. ':''}Planned values are from the irrigation calendar for ${esc(t.date)}${t.estimated?' (estimated depth)':''} and are never changed by this review. The zone runtime is the whole zone's valve run, not only this bed.</div>
+    <div class="sub">${t.depth!=null?'Target depth '+esc(t.depth)+' in net. ':''}Planned values are from the irrigation calendar for ${esc(t.date)}${t.estimated?' (estimated depth)':''} and are never changed by this review. The planned runtime is the whole zone's valve run, so it is not a bed-level figure. Water runtime is the water timer.</div>
     <div class="sub"><b>Worker explanation:</b> ${r.Notes?esc(r.Notes):'none given'}</div>
     <div class="sub">Verifying confirms the work record is acceptable. It does not mean the planned amount was used.</div>`;
 }
-function irrOpen_(id){ IR2.open=id; ir2Redraw_(); ir2LoadTarget_(id); }
+function ir2WaterHtml_(d){
+  const w=d.w, r=d.r; if(!w.isIrr) return '';
+  const when=v=>{const x=Date.parse(v);return isNaN(x)?'—':new Date(x).toLocaleString();};
+  if(w.hyd==null&&!w.closed) return `<div class="sub irr-sec">Water timer</div><div class="sub">No water timer record on this run.</div>`;
+  return `<div class="sub irr-sec">Water timer</div>
+    <table class="irr-cmp"><tbody>
+      <tr><td>Water started</td><td>${esc(when(r.Water_Flow_Started_At))}</td></tr>
+      <tr><td>Physical closure</td><td>${esc(when(r.Physical_Closure_Confirmed_At))} (${esc(r.Physical_Closure_Verification||'not recorded')})</td></tr>
+      <tr><td>Authorized cutoff</td><td>${esc(when(r.Authorized_Cutoff_At))}</td></tr>
+      <tr><td>Authorized runtime</td><td>${w.auth!=null?esc(w.auth)+' min':'—'}</td></tr>
+      <tr><td>Water runtime</td><td><b>${w.hyd!=null?esc(ir2N(w.hyd,2))+' min':'—'}</b></td></tr>
+      <tr><td>Outcome</td><td>${esc(r.Execution_Outcome||'—')}</td></tr>
+    </tbody></table>
+    ${w.early?`<div class="sub" style="color:#8a5a00;"><b>Water stopped early:</b> closed after ${esc(ir2N(w.hyd,2))} of ${esc(w.auth)} min planned.</div>`:''}
+    ${w.overrun?`<div class="sub" style="color:#b00020;"><b>Closed after the cutoff</b> (${esc(r.Overrun_Late_Seconds||'')} s).${r.Overrun_Reason?' Reason: '+esc(r.Overrun_Reason):''}</div>`:''}
+    <div class="sub">Closure time is worker-reported unless marked equipment-verified.</div>`;
+}
+function ir2InspHtml_(d){
+  const w=d.w; if(!w.isIrr) return '';
+  if(!w.findings.length&&!w.inspNotes) return `<div class="sub irr-sec">Post-irrigation check</div><div class="sub">Not recorded on this run.</div>`;
+  return `<div class="sub irr-sec">Post-irrigation check</div>${w.findings.map(f=>`<div class="sub">${esc(f)}</div>`).join('')}${w.inspNotes?`<div class="sub"><b>Notes:</b> ${esc(w.inspNotes)}</div>`:''}`;
+}
+function ir2GalHtml_(d){
+  const r=d.r; if(!d.w.isIrr) return '';
+  const has=v=>v!==''&&v!=null;
+  const act=has(r.Actual_Gallons_Applied)?r.Actual_Gallons_Applied:r.Quantity;
+  const calc=has(r.Calculated_Gallons)?r.Calculated_Gallons:(r.Budgeted_Gallons||'');
+  return `<div class="sub irr-sec">Gallons</div><table class="irr-cmp"><tbody>
+    <tr><td>Applied (worker)</td><td>${has(act)?esc(act)+' gal':'—'}</td></tr>
+    <tr><td>Calculated budget</td><td>${has(calc)?esc(calc)+' gal':'—'} <span class="sub">estimate, not verified</span></td></tr>
+    <tr><td>Variance</td><td>${has(r.Gallons_Variance)?esc(r.Gallons_Variance)+' gal':'—'}</td></tr></tbody></table>`;
+}
+/* Additional-water request for this run: the open request (from the manager queue) and the approval form. */
+function ir2SuppParse_(text){
+  const t=String(text||'');
+  const pick=k=>{const m=t.match(new RegExp(k+'=([^;]*)'));return m?String(m[1]).trim():'';};
+  const obs=t.indexOf('observations=');
+  return {originalGallons:pick('originalGallons'),originalMinutes:pick('originalMinutes'),reason:pick('reason'),
+          observations:obs>=0?t.slice(obs+'observations='.length).trim():''};
+}
+async function ir2LoadRequests_(logId){
+  const d=IR2_D.find(x=>x.r.Activity_Log_ID===logId); if(!d) return;
+  const sid=String(d.r.Session_ID||'').trim(); if(!sid) return;
+  if(IR2.req[sid]&&IR2.req[sid].st==='approved') return;
+  IR2.req[sid]={st:'loading'}; ir2Redraw_();
+  try{
+    const q=await apiCall('get-daily-queue',{},60000);
+    const hit=((q&&q.attention)||[]).find(it=>String(it.detail||'').indexOf('[SUPPLEMENTAL_WATER]')===0&&String(it.detail).indexOf('sessionId='+sid+';')>=0);
+    if(!hit) IR2.req[sid]={st:'none'};
+    else { const p=ir2SuppParse_(hit.detail); IR2.req[sid]={st:'open',reason:p.reason,obs:p.observations,originalGallons:p.originalGallons,originalMinutes:p.originalMinutes,gal:'',busy:false,err:''}; }
+  }catch(e){ IR2.req[sid]={st:'err',msg:(e&&e.message)||'could not reach the server'}; }
+  ir2Redraw_();
+}
+function ir2RequestHtml_(sid){
+  sid=String(sid||'').trim(); const q=sid&&IR2.req[sid]; if(!q) return '';
+  const head='<div class="sub irr-sec">Additional water request</div>';
+  if(q.st==='loading') return head+'<div class="sub">Checking the manager queue…</div>';
+  if(q.st==='err') return head+`<div class="sub" style="color:#b00020;">Could not check for a request (${esc(q.msg)}).</div>`;
+  if(q.st==='none') return head+'<div class="sub">No open request for this run.</div>';
+  if(q.st==='approved') return head+`<div class="sub" style="color:#0a6e3a;">${esc(q.ok)}</div>`;
+  return head+`<div class="sub"><b>Worker reason:</b> ${esc(q.reason||'—')}</div>
+    <div class="sub"><b>Observations:</b> ${esc(q.obs||'none given')}</div>
+    <div class="sub">Original run: ${esc(q.originalGallons||'—')} gal, ${esc(q.originalMinutes||'—')} min authorized. Approving creates a NEW irrigation run with its own runtime. The original run is not changed.</div>
+    <label class="sub">Approved additional gallons</label>
+    <input type="number" min="0" step="0.1" style="width:100%;min-height:40px;" value="${esc(q.gal||'')}" oninput="ir2SuppSet_('${esc(sid)}',this.value)">
+    ${q.err?`<div class="sub" style="color:#b00020;">${esc(q.err)}</div>`:''}
+    <div class="irr-acts"><button class="btn btn-outline" ${q.busy?'disabled':''} onclick="ir2SuppApprove_('${esc(sid)}')">${q.busy?'Creating new run…':'Approve and create new run'}</button></div>`;
+}
+function ir2SuppSet_(sid,v){ if(IR2.req[sid]) IR2.req[sid].gal=v; }
+async function ir2SuppApprove_(sid){
+  const q=IR2.req[sid]; if(!q||q.st!=='open'||q.busy) return;
+  const gal=Number(q.gal);
+  if(!(gal>0)){ q.err='Enter the additional gallons (more than zero).'; ir2Redraw_(); return; }
+  q.busy=true; q.err=''; ir2Redraw_();
+  try{
+    const res=await apiCall('approve-additional-water',{sessionId:sid,approvedGallons:gal},60000);
+    IR2.req[sid]={st:'approved',ok:'Approved. A new irrigation run was created for '+gal+' gal. The original run is unchanged.'};
+    try{ ir2Load(true); }catch(e){}
+    void res;
+  }catch(e){
+    q.busy=false; q.err='Not approved: '+((e&&e.message)||'unknown error')+'. No run was created.';
+  }
+  ir2Redraw_();
+}
+function irrOpen_(id){ IR2.open=id; ir2Redraw_(); ir2LoadTarget_(id); ir2LoadRequests_(id); }
 function irrClose_(){ IR2.open=''; ir2Redraw_(); }
 function irrNote_(id,v){ IR2.note[id]=v; }
 /* Check one run through review-activity (CHECKED class). Verify goes through the irrigation-only route verify-irrigation-run, so the shared
@@ -8185,7 +8274,7 @@ function ir2View_(){
 }
 function ir2RowHtml_(d){
   const r=d.r, id=esc(r.Activity_Log_ID||''), canVerify=d.status!=='VERIFIED';
-  const rec=d.act.min!=null?d.act.min+' min'+(d.act.basis==='end-start'?' (End − Start)':''):'—';
+  const rec=(d.w&&d.w.hyd!=null)?ir2N(d.w.hyd,2)+' min water · '+(d.act.min!=null?d.act.min+' min labor':'—'):(d.act.min!=null?d.act.min+' min'+(d.act.basis==='end-start'?' (End − Start)':''):'—');
   return `<tr onclick="irrOpen_('${id}')">
     <td><b>${esc(r.Bed_ID||'')}</b><div class="sub">${esc(d.zone||'zone not on file')}</div></td>
     <td>${esc(r.Cohort_ID||'')}<div class="sub">${esc(r.Crop_Name||r.Crop_ID||'')}</div></td>
@@ -8224,6 +8313,7 @@ function ir2DrawerHtml_(id){
     ${ir2CompareHtml_(d)}
     <div class="sub irr-sec">Issues &amp; outliers</div>${issues}
     ${cleared}
+    ${ir2WaterHtml_(d)}${ir2InspHtml_(d)}${ir2GalHtml_(d)}${ir2RequestHtml_(r.Session_ID)}
     <div class="sub irr-sec">Worker notes</div><div class="sub">${r.Notes?esc(r.Notes):'No notes from the worker.'}</div>
     ${history}
     <div class="sub irr-sec">Manager note</div>
