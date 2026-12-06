@@ -8257,7 +8257,7 @@ async function ir2SuppApprove_(sid){
   if(!(gal>0)){ q.err='Enter the additional gallons (more than zero).'; ir2Redraw_(); return; }
   q.busy=true; q.err=''; q.needFlow=''; ir2Redraw_();
   try{
-    const res=await apiCall('approve-additional-water',{sessionId:sid,approvedGallons:gal},60000);
+    const res=await apiCall('approve-additional-water',{sessionId:sid,approvedGallons:gal},240000);
     IR2.req[sid]={st:'approved',ok:'Approved. A new irrigation run was created for '+gal+' gal. The original run is unchanged.'};
     try{ ir2Load(true); }catch(e){}
     void res;
