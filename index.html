@@ -6190,6 +6190,101 @@ function hydRender_(){
     +(hyd.alert?'<div class="note" style="color:var(--danger);font-weight:700;border:1.5px solid var(--danger);border-radius:10px;padding:10px 12px;">Water start refused: '+esc(plainMsg_(hyd.alert))+'</div>':'')
     +(hyd.msg?'<div class="note" style="color:var(--ok);font-weight:700;">'+esc(hyd.msg)+'</div>':'')+(hyd.err?'<div class="note" style="color:var(--danger);font-weight:700;">'+esc(hyd.err)+'</div>':'')+body;
 }
+/* ==================== BED FLOW TESTS (ACT_031) ====================
+ * Wet-meter flow per bed. An additional-water run turns the approved gallons into runtime with the bed's APPROVED flow (never zone flow or an estimate), so a bed
+ * needs one approved test before extra water can be assigned to it. Server-enforced (IrrigationBedFlow.gs); this screen only records and approves:
+ *   record-bed-flow-test  -> a PENDING row in BED_FLOW_COMMISSIONING (the bed must have a verified irrigation zone)
+ *   approve-bed-flow      -> APPROVED: becomes that ONE bed's Verified_Bed_GPM and retires the bed's earlier approved test
+ *   get-bed-flow-register -> the register, newest first
+ * Manager / Founder only. Nominal emitter flow is stored for reference and is never used for runtime. */
+const bf={rows:[],busy:false,err:'',msg:'',filter:'',status:'',
+  form:{bedId:'',lateralConfiguration:'',testedBy:'',measuredFlowGpm:'',measuredPsi:'',nominalEmitterGpm:'',meterReference:'',testDate:'',notes:''}};
+const bfCan_=()=>/^(manager|founder)$/.test(String(state.role||'').trim().toLowerCase());
+function bfToday_(){ const d=new Date(), p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); }
+const BF_ST={APPROVED:'chip-ok',PENDING:'chip-warn',SUPERSEDED:'chip-neutral',REVOKED:'chip-danger'};
+async function bfLoad_(){
+  bf.busy=true; bfRender_();
+  try{ const r=await apiCall('get-bed-flow-register',{bedId:bf.filter||undefined,status:bf.status||undefined},30000); bf.rows=r.rows||[]; }
+  catch(e){ bf.err=e.message||'Could not read the bed flow register.'; }
+  bf.busy=false; bfRender_();
+}
+function openBedFlow(bedId){
+  if(!bfCan_()){ toast('Bed flow tests are for managers and founders.'); return; }
+  bf.err=''; bf.msg='';
+  if(bedId){ bf.form.bedId=String(bedId); bf.filter=String(bedId); }
+  if(!bf.form.testedBy) bf.form.testedBy=String(state.name||'');
+  if(!bf.form.testDate) bf.form.testDate=bfToday_();
+  let el=document.getElementById('bf-drawer');
+  if(!el){ el=document.createElement('aside'); el.id='bf-drawer'; el.setAttribute('role','dialog'); el.setAttribute('aria-label','Bed flow tests'); el.className='hyd-drawer';
+    el.addEventListener('keydown',ev=>{ if(ev.key==='Escape') closeBedFlow(); }); document.body.appendChild(el); }
+  bfLoad_();
+}
+function closeBedFlow(){ const el=document.getElementById('bf-drawer'); if(el) el.remove(); }
+function bfSet(k,v){ bf.form[k]=v; }
+function bfFilterBed(v){ bf.filter=String(v||'').trim(); bfLoad_(); }
+function bfFilterStatus(v){ bf.status=v; bfLoad_(); }
+async function bfRecord(){
+  const f=bf.form, need=[];
+  if(!String(f.bedId).trim()) need.push('bed'); if(!String(f.lateralConfiguration).trim()) need.push('lateral configuration'); if(!String(f.testedBy).trim()) need.push('tested by');
+  if(!(Number(f.measuredFlowGpm)>0)) need.push('measured flow (GPM, more than 0)'); if(!(Number(f.measuredPsi)>0)) need.push('measured PSI (more than 0)');
+  if(need.length){ bf.err='Missing or invalid: '+need.join(', ')+'. Nothing was recorded.'; bf.msg=''; bfRender_(); return; }
+  bf.err=''; bf.msg=''; bf.busy=true; bfRender_();
+  try{
+    const r=await apiCall('record-bed-flow-test',{bedId:String(f.bedId).trim().toUpperCase(),lateralConfiguration:String(f.lateralConfiguration).trim(),testedBy:String(f.testedBy).trim(),
+      measuredFlowGpm:Number(f.measuredFlowGpm),measuredPsi:Number(f.measuredPsi),nominalEmitterGpm:f.nominalEmitterGpm===''?undefined:Number(f.nominalEmitterGpm),
+      meterReference:String(f.meterReference||'').trim(),testDate:f.testDate||undefined,notes:String(f.notes||'').trim()},30000);
+    bf.msg='Recorded '+(r.approvalId||'')+' for '+String(f.bedId).trim().toUpperCase()+(r.zoneId?' ('+r.zoneId+')':'')+' as PENDING. Check the figures, then press Approve on it below. Nothing is used until it is approved.';
+    bf.filter=String(f.bedId).trim().toUpperCase(); bf.status='';
+    f.measuredFlowGpm=''; f.measuredPsi=''; f.nominalEmitterGpm=''; f.meterReference=''; f.notes='';
+  }catch(e){ bf.err=(e.message||'Could not record the test.')+' Nothing was recorded.'; }
+  bf.busy=false; await bfLoad_();
+}
+async function bfApprove(id){
+  const row=(bf.rows||[]).find(r=>String(r.Approval_ID)===String(id)); if(!row) return;
+  if(!confirm('Approve '+row.Measured_Flow_GPM+' GPM at '+row.Measured_PSI+' PSI as the validated flow for bed '+row.Bed_ID+' only?\n\nExtra-water runtimes for this bed will be calculated from this figure. It replaces any earlier approved test for the bed.')) return;
+  bf.err=''; bf.msg=''; bf.busy=true; bfRender_();
+  try{
+    const r=await apiCall('approve-bed-flow',{approvalId:String(id)},30000);
+    bf.msg='Approved '+r.verifiedBedGpm+' GPM for '+r.bedId+'.'+((r.superseded||[]).length?' Earlier approved test retired: '+r.superseded.join(', ')+'.':'')+' You can now approve additional water for this bed.';
+  }catch(e){ bf.err=(e.message||'Could not approve that test.')+' Nothing was approved.'; }
+  bf.busy=false; await bfLoad_();
+}
+function bfRender_(){
+  const el=document.getElementById('bf-drawer'); if(!el) return;
+  const f=bf.form, dis=bf.busy?'disabled':'';
+  let beds=''; try{ const L=(typeof irdBeds_==='function')?irdBeds_():null; if(L) beds=L.map(b=>'<option value="'+esc(b.bedId)+'"></option>').join(''); }catch(_){}
+  const inp=(k,label,type,extra)=>'<label class="sub" style="display:block;margin-top:8px;">'+label+'</label><input '+(extra||'')+' type="'+type+'" value="'+esc(f[k])+'" oninput="bfSet(\''+k+'\',this.value)" style="width:100%;min-height:40px;">';
+  const form='<div class="card"><b>Record a wet-meter test</b>'
+    +'<div class="note">Measure the real flow into the bed with a wet meter and enter that reading. The bed must already have a verified irrigation zone.</div>'
+    +'<datalist id="bf-beds">'+beds+'</datalist>'
+    +inp('bedId','Bed (required)','text','list="bf-beds" placeholder="e.g. B4-26" autocomplete="off"')
+    +inp('lateralConfiguration','Lateral configuration (required)','text','maxlength="120" placeholder="e.g. 2 drip tapes, 12 in emitters"')
+    +inp('testedBy','Tested by (required)','text','maxlength="80"')
+    +inp('measuredFlowGpm','Measured flow, GPM (required)','number','min="0" step="0.01"')
+    +inp('measuredPsi','Measured pressure, PSI (required)','number','min="0" step="0.1"')
+    +inp('testDate','Test date','date','')
+    +inp('meterReference','Meter reference (optional)','text','maxlength="80"')
+    +inp('nominalEmitterGpm','Emitter spec flow, GPM (optional, reference only, never used for runtime)','number','min="0" step="0.01"')
+    +inp('notes','Notes (optional)','text','maxlength="300"')
+    +'<button class="btn" style="width:auto;margin:12px 0 0" '+dis+' onclick="bfRecord()">'+(bf.busy?'Working\u2026':'Record test')+'</button></div>';
+  const rows=(bf.rows||[]).map(r=>{
+    const st=String(r.Approval_Status||'').toUpperCase(), d=String(r.Test_Date||'').slice(0,10), ap=String(r.Approved_Timestamp||'').slice(0,16).replace('T',' ');
+    return '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;"><b>'+esc(r.Bed_ID)+' \u00b7 '+esc(r.Measured_Flow_GPM)+' GPM</b><span class="chip '+(BF_ST[st]||'chip-neutral')+'">'+esc(st)+'</span></div>'
+      +'<div class="sub">'+esc(r.Approval_ID)+' \u00b7 '+esc(r.Zone_ID)+' \u00b7 '+esc(r.Measured_PSI)+' PSI \u00b7 '+esc(r.Lateral_Configuration)+'</div>'
+      +'<div class="sub">Tested by '+esc(r.Tested_By)+(d?' on '+esc(d):'')+(r.Meter_Reference?' \u00b7 meter '+esc(r.Meter_Reference):'')+'</div>'
+      +(st==='APPROVED'?'<div class="sub">Approved by '+esc(r.Approved_By)+(ap?' on '+esc(ap):'')+'</div>':'')
+      +(r.Notes?'<div class="sub">'+esc(r.Notes)+'</div>':'')
+      +(st==='PENDING'?'<button class="btn" style="width:auto;margin:8px 0 0" '+dis+' onclick="bfApprove(\''+esc(r.Approval_ID)+'\')">Approve this test</button>':'')+'</div>';
+  }).join('');
+  const sel=v=>bf.status===v?'selected':'';
+  const list='<div class="card"><b>Register</b><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">'
+    +'<input type="text" aria-label="Filter by bed" placeholder="Filter by bed" value="'+esc(bf.filter)+'" onchange="bfFilterBed(this.value)" style="min-height:40px;flex:1;min-width:120px;">'
+    +'<select aria-label="Filter by status" onchange="bfFilterStatus(this.value)" style="min-height:40px;"><option value="" '+sel('')+'>All</option><option value="PENDING" '+sel('PENDING')+'>Pending</option><option value="APPROVED" '+sel('APPROVED')+'>Approved</option><option value="REVOKED" '+sel('REVOKED')+'>Revoked</option></select></div></div>'
+    +(rows||'<div class="note">'+(bf.busy?'Loading\u2026':'No tests on file for this filter.')+'</div>');
+  el.innerHTML='<div class="hyd-hd"><h2>Bed flow tests</h2><button class="btn btn-outline" style="width:auto;margin:0" onclick="closeBedFlow()">Close</button></div>'
+    +(bf.msg?'<div class="note" style="color:var(--ok);font-weight:700;">'+esc(bf.msg)+'</div>':'')+(bf.err?'<div class="note" style="color:var(--danger);font-weight:700;">'+esc(bf.err)+'</div>':'')
+    +form+list;
+}
 /* ==================== ACT_031 DISPATCH COMPOSER (Irrigation calendar > Dispatch tab) ====================
  * Step 1 pick beds (no operating mode) -> Step 2 zone preview + schedule -> conflict approval modal.
  * Everything shown is the server's: assign-irrigation dryRun:true returns the per-zone preview, and a real call that hits a pump / mainline /
@@ -7897,7 +7992,7 @@ function mgrRefreshBtn_(){
 function mgrTopbar_(brand, sub, extra){
   const cur=mgrCurrent_();
   const nav=[['ranch','Ranch Layout','goRanch()'],['board','Daily Board','goBoard()'],['review','Manager review','goManagerReview()'],
-    ...(zoneOvCan()?[['irr','Irrigation runs','openIrrReview()']]:[]),...(hydCanSee_()?[['hyd','Hydraulic approval','openHyd()']]:[]),
+    ...(zoneOvCan()?[['irr','Irrigation runs','openIrrReview()']]:[]),...(hydCanSee_()?[['hyd','Hydraulic approval','openHyd()']]:[]),...(bfCan_()?[['bf','Bed flow','openBedFlow()']]:[]),
     ['planning','Season Planning','goPlanning()'],['operation','Operation Planner',"goPlanning();setPMode('operation')"],
     ['team','Team','openTeam()'],['labor','Labor hours','openLabor()']];
   const btns=nav.map(function(x){
@@ -8152,6 +8247,7 @@ function ir2RequestHtml_(sid){
     <label class="sub">Approved additional gallons</label>
     <input type="number" min="0" step="0.1" style="width:100%;min-height:40px;" value="${esc(q.gal||'')}" oninput="ir2SuppSet_('${esc(sid)}',this.value)">
     ${q.err?`<div class="sub" style="color:#b00020;">${esc(q.err)}</div>`:''}
+    ${q.needFlow?`<div class="irr-acts"><button class="btn btn-outline" onclick="openBedFlow('${esc(q.needFlow)}')">Record / approve a bed flow test for ${esc(q.needFlow)}</button></div>`:''}
     <div class="irr-acts"><button class="btn btn-outline" ${q.busy?'disabled':''} onclick="ir2SuppApprove_('${esc(sid)}')">${q.busy?'Creating new run…':'Approve and create new run'}</button></div>`;
 }
 function ir2SuppSet_(sid,v){ if(IR2.req[sid]) IR2.req[sid].gal=v; }
@@ -8159,7 +8255,7 @@ async function ir2SuppApprove_(sid){
   const q=IR2.req[sid]; if(!q||q.st!=='open'||q.busy) return;
   const gal=Number(q.gal);
   if(!(gal>0)){ q.err='Enter the additional gallons (more than zero).'; ir2Redraw_(); return; }
-  q.busy=true; q.err=''; ir2Redraw_();
+  q.busy=true; q.err=''; q.needFlow=''; ir2Redraw_();
   try{
     const res=await apiCall('approve-additional-water',{sessionId:sid,approvedGallons:gal},60000);
     IR2.req[sid]={st:'approved',ok:'Approved. A new irrigation run was created for '+gal+' gal. The original run is unchanged.'};
@@ -8167,6 +8263,7 @@ async function ir2SuppApprove_(sid){
     void res;
   }catch(e){
     q.busy=false; q.err='Not approved: '+((e&&e.message)||'unknown error')+'. No run was created.';
+    if((e&&e.code)==='BED_FLOW_NOT_APPROVED'||/validated bed flow/i.test(String(e&&e.message||''))){ const dd=IR2_D.find(x=>String(x.r.Session_ID||'').trim()===sid); q.needFlow=dd?String(dd.r.Bed_ID||''):''; }
   }
   ir2Redraw_();
 }
@@ -9655,6 +9752,9 @@ async function mockBackend(action, p){
     case 'approve-rotation': return ok({year:p.year,status:'Approved'});
     case 'get-next-activity-id': { let mx=0; demoCatalog.forEach(c=>{ const m=/^ACT_(\d+)$/.exec(c.id); if(m) mx=Math.max(mx,+m[1]); }); const f=n=>'ACT_'+String(n).padStart(3,'0'); return ok({lastActivityId:f(mx),nextActivityId:f(mx+1),source:'ACTIVITY_REFERENCE (demo)'}); }
     case 'create-activity': return ok({activityId:'ACT_'+String(demoCatalog.length+1).padStart(3,'0'),note:'Demo mode: nothing was written.'});
+    case 'get-bed-flow-register': return ok({rows:[],count:0});
+    case 'record-bed-flow-test': return ok({approvalId:'BFA-DEMO',zoneId:'IRR-Z01',note:'Demo mode: nothing was written.'});
+    case 'approve-bed-flow': return ok({approvalId:p.approvalId,bedId:'B1-01',verifiedBedGpm:0,superseded:[]});
     default: return bad('That action is not available.','UNKNOWN_ACTION');
   }
 }
