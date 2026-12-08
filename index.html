@@ -3602,17 +3602,20 @@ async function submitOneWorker(){ return withAssignLock_(submitOneWorker_); }
 async function submitOneWorker_(){
   const d=owD(); if(d.busy||!d.workerId||!d.activity||!d.beds.length) return;
   const ids=d.beds.slice(), out={created:[],skipped:[],failed:[],adv:[]};
+  /* This worker's open irrigation tasks, so a timed-out request can be checked against what the board shows afterwards. */
+  const irrOpen_=()=>(state.sessions||[]).filter(s=>s.workerId===d.workerId&&irrIsAct_(s.activity)&&String(s.status||'').toUpperCase()!=='COMPLETED');
+  const hadBeds=new Set(irrOpen_().map(s=>s.bedId)); let timedOut=false;
   d.busy=true; d.result=null; assignProgress('Assigning '+ids.length+' bed'+(ids.length===1?'':'s')+'…'); owRefresh();
   if(irrIsAct_(d.activity)){   // handles 'ACT_031' and 'ACT_031: Irrigation' alike
     /* IRRIGATION: ONE batch call for every selected bed. The server builds one shared zone operation from the whole list, so the beds
        never collide with each other (IRRIGATION_ZONE_BUSY) and the flow is checked once for the true bed count. */
     try{
-      const r=await irrRuntimeCall_('start-sessions',{ bedIds:ids, assignments:[{ activity:d.activity, workerIds:[d.workerId] }], scheduledDate:d.date }, 60000);
+      const r=await irrRuntimeCall_('start-sessions',{ bedIds:ids, assignments:[{ activity:d.activity, workerIds:[d.workerId] }], scheduledDate:d.date }, 180000);
       out.created=[...new Set((r.created||[]).map(c=>String((c&&c.bedId)||c)))];
       out.adv=out.adv.concat(advisoriesOf_(r));
       out.skipped=[...new Set((r.skipped||[]).map(s=>String((s&&s.bedId)||s)))];
       (r.failed||[]).forEach(f=>out.failed.push(Object.assign({bedId:(f&&f.bedId)||''},f)));
-    }catch(e){ const code=(e&&(e.code||e.errorCode))||'NOT_ASSIGNED', msg=(e&&e.message)||''; ids.forEach(id=>out.failed.push({ bedId:id, errorCode:code, message:(code!=='NOT_ASSIGNED'?code+': ':'')+msg })); }
+    }catch(e){ timedOut=!!e&&e.code==='TIMEOUT'; const code=(e&&(e.code||e.errorCode))||'NOT_ASSIGNED', msg=(e&&e.message)||''; ids.forEach(id=>out.failed.push({ bedId:id, errorCode:code, message:(code!=='NOT_ASSIGNED'?code+': ':'')+msg })); }
   } else for(const bedId of ids){
     try{
       const r=await irrRuntimeCall_('start-sessions',Object.assign({ bedId:bedId, assignments:[{ activity:d.activity, workerIds:[d.workerId] }], scheduledDate:d.date }, (d.zoneBeds||[]).includes(bedId)?zoneOvPayload('ow'):{}), 60000);
@@ -3628,6 +3631,13 @@ async function submitOneWorker_(){
   d.result=out; d.busy=false;
   busyShow('Assigned – refreshing…');
   try{ await loadToday(); }catch(_){} finally{ busyHide(); }
+  if(timedOut){
+    const now=new Set(irrOpen_().map(s=>s.bedId));
+    out.created=ids.filter(id=>now.has(id)&&!hadBeds.has(id));
+    out.skipped=ids.filter(id=>hadBeds.has(id));
+    out.failed=ids.filter(id=>!now.has(id)).map(id=>({bedId:id,errorCode:'TIMEOUT',message:'Not confirmed yet. The server may still be working: wait a few minutes and press Refresh before assigning again.'}));
+    d.beds=out.failed.map(f=>f.bedId);
+  }
   {
     const nm=maWName(d.workerId), act=actLabel(d.activity), n=out.created.length, bad=out.failed.length;
     const lines=[];
@@ -3636,7 +3646,7 @@ async function submitOneWorker_(){
     out.failed.slice(0,8).forEach(f=>lines.push('Not assigned: '+f.bedId+' \u2013 '+(f.message||f.errorCode||'refused')));
     if(bad>8) lines.push('\u2026and '+(bad-8)+' more not assigned.');
     if(bad) lines.push('Beds that did not go through stay ticked below.');
-    assignDialog(n?(n+' bed'+(n===1?'':'s')+' assigned'+(bad?', '+bad+' not assigned':'')):(bad?'Nothing was assigned':'Nothing new to assign'), lines, { tone:n?(bad?'warn':'ok'):'bad', advisories: advisoryLines_(out.adv) });
+    assignDialog(n?(n+' bed'+(n===1?'':'s')+' assigned'+(bad?', '+bad+' not assigned':'')):(bad?(timedOut?'Not confirmed yet':'Nothing was assigned'):'Nothing new to assign'), lines, { tone:n?(bad?'warn':'ok'):'bad', advisories: advisoryLines_(out.adv) });
   }
   owRefresh();
 }
@@ -5942,6 +5952,22 @@ function irrNeedsFlowAck_(err,res){
 }
 /* Retries an irrigation call after asking the manager for what the server needs: a runtime (prompt), then the flow-estimate
    acknowledgement (confirm). Nothing is sent again unless the manager answers; cancelling assigns nothing. */
+/* In-page question box. Browser prompt()/confirm() can be silently blocked and then read as Cancel.
+   Resolves null on Cancel; otherwise the typed text (needInput) or true. */
+function irrAsk_(message,needInput){
+  return new Promise(done=>{
+    const o=document.createElement('div'); o.setAttribute('role','dialog'); o.setAttribute('aria-modal','true');
+    o.style.cssText='position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;';
+    o.innerHTML='<div style="background:#fff;color:#1f2a24;border-radius:14px;padding:20px;max-width:460px;width:100%;max-height:90%;overflow:auto;"><div data-m style="white-space:pre-wrap;margin-bottom:12px;"></div>'
+      +(needInput?'<input type="number" min="0" step="any" aria-label="Runtime in minutes" style="width:100%;padding:10px;margin-bottom:12px;">':'')
+      +'<button data-ok class="btn btn-primary">OK</button><button data-no class="btn btn-ghost">Cancel</button></div>';
+    o.querySelector('[data-m]').textContent=message; document.body.appendChild(o);
+    const i=o.querySelector('input'), end=v=>{ o.remove(); done(v); };
+    o.querySelector('[data-ok]').onclick=()=>end(i?i.value:true);
+    o.querySelector('[data-no]').onclick=()=>end(null);
+    if(i) i.focus();
+  });
+}
 async function irrRuntimeCall_(action,payload,timeoutMs){
   let p=payload, res=null, err=null;
   for(let attempt=0; attempt<3; attempt++){
@@ -5949,14 +5975,14 @@ async function irrRuntimeCall_(action,payload,timeoutMs){
     try{ res=await apiCall(action,p,timeoutMs); }catch(e){ err=e; }
     const need=irrNeedsRuntime_(err,res);
     if(need){
-      const raw=window.prompt(need+'\n\nEnter the runtime in minutes for those beds only:','');
+      const raw=await irrAsk_(need+'\n\nEnter the runtime in minutes for those beds only:',true);
       const mins=Number(String(raw==null?'':raw).trim());
       if(!(mins>0)) throw apiError('Assignment cancelled. Nothing was assigned.');
       p=Object.assign({},p,{runtimeMinutes:mins}); continue;
     }
     const flow=irrNeedsFlowAck_(err,res);
     if(flow && p.flowEstimateAcknowledged!==true){
-      if(!window.confirm(flow+'\n\nThis flow is an estimate, not a measured value. Acknowledge it and assign?')) throw apiError('Assignment cancelled. Nothing was assigned.');
+      if(!(await irrAsk_(flow+'\n\nThis flow is an estimate, not a measured value. Acknowledge it and assign?'))) throw apiError('Assignment cancelled. Nothing was assigned.');
       p=Object.assign({},p,{flowEstimateAcknowledged:true}); continue;
     }
     break;
