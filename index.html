@@ -6047,7 +6047,7 @@ function irrCardHTML(it,i){
 function irrAuthLines_(r){
   const out=[], n=v=>v==null?'—':Number(v).toLocaleString('en-US');
   ((r&&r.authorization)||[]).forEach(a=>{
-    out.push(`${a.bedId}: ${n(a.minutes)} min${a.gallons!=null?' · '+n(a.gallons)+' gal':''} (${a.basis==='SYSTEM_CALCULATED'?'calculated':a.basis==='MANAGER_DURATION'?'manager duration':(a.basis||'authorized')}${(a.flags&&a.flags.length)?'; '+a.flags.join(', '):''})`);
+    out.push(`${a.bedId}: Zone valve runs ${n(a.minutes)} min (shared)${(a.ownMinutes!=null)?' · This bed\'s budget: '+n(a.ownMinutes)+' min'+(a.budgetGallons!=null?' · '+n(a.budgetGallons)+' gal':''):''}${(a.flags&&a.flags.length)?' · '+a.flags.join(', '):''}${a.gallons!=null?' · '+n(a.gallons)+' gal':''} (${a.basis==='SYSTEM_CALCULATED'?'calculated':a.basis==='MANAGER_DURATION'?'manager duration':(a.basis||'authorized')}${(a.flags&&a.flags.length)?'; '+a.flags.join(', '):''})`);
   });
   ((r&&r.failed)||[]).forEach(f=>{
     const d=typeof f.detail==='string'?f.detail:((f.detail&&(f.detail.message||f.detail.errorCode))||'');
@@ -6290,24 +6290,30 @@ function bfRender_(){
  * Everything shown is the server's: assign-irrigation dryRun:true returns the per-zone preview, and a real call that hits a pump / mainline /
  * same-zone conflict is refused with SCHEDULE_CONFLICT_APPROVAL_REQUIRED (details.problems[].detail, details.recommendedNextStart). The start is
  * never moved without the manager's click: Approve re-sends with alternativeSlotApproved:true + approvedStartTime. Zones come from the PLANNED zone. */
-const ird={step:1,sel:{},date:'',start:'',worker:'',ack:false,zoneMin:{},prev:null,busy:false,err:'',needRt:'',conf:null,loaded:false};
+const ird={step:1,sel:{},date:'',start:'',worker:'',ack:false,zoneMin:{},prev:null,busy:false,err:'',needRt:'',conf:null,loaded:false,busyAsk:false,busyReason:'',busyMode:'',hydReason:''};   /* busyAsk: the server refused a bed because its zone is in use; busyReason: the manager's written reason (Stage 1) */
 async function irdLoad(){ if(ird.loading||(ird.loaded&&IRRR.map)) return; ird.loading=true; try{ await irrReadyLoad_(true); }finally{ ird.loading=false; } ird.loaded=!!IRRR.map; render(); }
 function irdBeds_(){ return IRRR.map?Object.values(IRRR.map).filter(b=>/^Block [1-4]$/.test(String(b.blockId||''))).sort((a,b)=>bbBedCmp(a.bedId,b.bedId)):null; }
 function irdOk_(b){ if(!b.zoneVerified) return {ok:false,why:b.reason||'No irrigation zone on file'}; if(b.bedStatus!=='GROWING') return {ok:false,why:'Not growing ('+(b.bedStatus||'no status').toLowerCase()+')'}; return {ok:true}; }
 function irdCuring_(b){ const c=(typeof CROP_MASTER!=='undefined'?CROP_MASTER:[]).find(x=>x.id===b.cropId); return !!(c&&(c.irrDetail||[]).some(d=>d.lockout==='CURING')); }
 function irdZoneOf_(id){ const b=IRRR.map&&IRRR.map[String(id).toUpperCase()]; return b?b.zoneId:''; }
 function irdSelZones_(){ const z={}; Object.keys(ird.sel).forEach(id=>{ const k=irdZoneOf_(id); if(k) (z[k]=z[k]||[]).push(id); }); return z; }
-function irdReset_(){ ird.prev=null; ird.err=''; ird.needRt=''; }
+function irdReset_(){ ird.prev=null; ird.err=''; ird.needRt=''; ird.busyAsk=false; ird.busyReason=''; ird.busyMode=''; ird.hydReason=''; }   /* a busy-zone reason is for THIS selection only: never carried to a later dispatch */
+/* Stage 1: the manager's reason to let beds join a zone another run is using. Re-previews so the zone shows as allowed (or not). */
+function irdBusyReason(v){ ird.busyReason=String(v||''); if(ird.step===2) irdPreview(); else render(); }
+/* Mainline capacity override (joins only): the written reason, re-previewed so the zone shows as allowed or not. */
+function irdHydReason(v){ ird.hydReason=String(v||''); if(ird.step===2) irdPreview(); else render(); }
+/* Stage 1 mode: join the running run (inherits its cutoff) or start a separate run. No default: a mode must be chosen. */
+function irdBusyMode(v){ ird.busyMode=String(v||''); if(ird.step===2) irdPreview(); else render(); }
 function irdToggle(id){ if(ird.sel[id]) delete ird.sel[id]; else ird.sel[id]=true; irdReset_(); render(); }
 function irdClear(){ ird.sel={}; irdReset_(); render(); }
 function irdPick(kind,val){ if(!val) return; (irdBeds_()||[]).forEach(b=>{ if(!irdOk_(b).ok) return; const hit=kind==='block'?b.blockId===val:kind==='zone'?b.zoneId===val:b.cropId===val; if(hit) ird.sel[b.bedId]=true; }); irdReset_(); render(); }
 function irdPayload_(dry){ const zr={}; Object.keys(ird.zoneMin).forEach(z=>{ const m=Number(ird.zoneMin[z]); if(m>0) zr[z]=m; });
-  return { bedIds:Object.keys(ird.sel), date:ird.date||calToday(), startTime:ird.start||undefined, workerIds:ird.worker?[ird.worker]:[], flowEstimateAcknowledged:ird.ack, zoneRuntimes:Object.keys(zr).length?zr:undefined, dryRun:dry }; }
+  return { bedIds:Object.keys(ird.sel), date:ird.date||calToday(), startTime:ird.start||undefined, workerIds:ird.worker?[ird.worker]:[], flowEstimateAcknowledged:ird.ack, zoneRuntimes:Object.keys(zr).length?zr:undefined, dryRun:dry, zoneBusyOverrideReason:(String(ird.busyReason||'').trim()||undefined), zoneBusyOverrideMode:(String(ird.busyReason||'').trim()?(ird.busyMode||undefined):undefined), hydraulicOverrideReason:(String(ird.busyReason||'').trim()&&ird.busyMode==='JOIN_ACTIVE_OPERATION'&&String(ird.hydReason||'').trim())?String(ird.hydReason).trim():undefined }; }
 async function irdPreview(){
   if(ird.busy) return; if(!Object.keys(ird.sel).length){ toast('Choose at least one bed.'); return; }
   ird.busy=true; ird.err=''; render();
   try{ ird.prev=await apiCall('assign-irrigation',irdPayload_(true),60000); ird.needRt=''; ird.step=2; }
-  catch(e){ ird.prev=null; if(e.code==='RUNTIME_UNAVAILABLE'){ ird.needRt=e.message; ird.step=2; } else ird.err=e.message||'Could not preview the zones.'; }
+  catch(e){ ird.prev=null; if(e.code==='RUNTIME_UNAVAILABLE'){ ird.needRt=e.message; ird.step=2; } else { if(e.code==='IRRIGATION_ZONE_BUSY') ird.busyAsk=true; ird.err=e.message||'Could not preview the zones.'; } }
   ird.busy=false; render();
 }
 function irdSet(k,v){ ird[k]=v; if(k==='ack'||k==='worker'){ render(); return; } if(ird.step===2) irdPreview(); else render(); }
@@ -6327,6 +6333,7 @@ async function irdDispatch(approvedIso){
     irrLoad(true); render();
   }catch(e){
     ird.busy=false;
+    if(e.code==='IRRIGATION_ZONE_BUSY'){ ird.busyAsk=true; ird.err=e.message||'Another irrigation run is using this zone.'; render(); return; }
     if(e.code==='SCHEDULE_CONFLICT_APPROVAL_REQUIRED'||e.code==='NO_SAME_DAY_SLOT'){ irdConflict_(e); render(); return; }
     if(e.code==='RUNTIME_UNAVAILABLE'){ ird.needRt=e.message; ird.prev=null; }
     else ird.err=e.message||'Could not dispatch irrigation.';
@@ -6384,16 +6391,17 @@ function irdStep2_(){
   const rt=ird.needRt?'<div class="card"><b>Runtime needed</b><div class="note">'+esc(ird.needRt)+'</div>'+Object.keys(irdSelZones_()).sort().map(z=>'<label class="ird-rt">'+esc(z)+' <input type="number" min="1" step="0.01" placeholder="minutes" value="'+esc(ird.zoneMin[z]||'')+'" onchange="irdSetMin(\''+z+'\',this.value)"></label>').join('')+'<button class="btn" style="width:auto;margin:8px 0 0" onclick="irdPreview()">Recalculate</button></div>':'';
   const wk=(state.workers||[]).map(w=>'<option value="'+esc(w.workerId)+'" '+(w.workerId===ird.worker?'selected':'')+'>'+esc(w.name||w.workerId)+'</option>').join('');
   const needAck=zs.some(z=>z.needsFlowAck), blocked=!p||!zs.length||other.length||zs.some(z=>z.gpm==null);
+  const busyBox=ird.busyAsk?'<div class="card" style="border-color:#7a4a00;"><b>Zone is in use by another run</b><div class="note">'+esc(ird.err||'Another irrigation run is using this zone.')+'</div><label class="irr-in-l">How should these beds share the zone?</label><select onchange="irdBusyMode(this.value)"><option value="">Choose…</option><option value="JOIN_ACTIVE_OPERATION" '+(ird.busyMode==='JOIN_ACTIVE_OPERATION'?'selected':'')+'>Join the running run (keeps its cutoff; valve time is not extended)</option><option value="OVERRIDE_PARALLEL_RUN" '+(ird.busyMode==='OVERRIDE_PARALLEL_RUN'?'selected':'')+'>Start a separate run in this zone</option></select><textarea placeholder="Written reason (required, logged under your name)" maxlength="300" onchange="irdBusyReason(this.value)">'+esc(ird.busyReason)+'</textarea>'+(ird.busyMode==='JOIN_ACTIVE_OPERATION'?'<label class="irr-in-l">Mainline capacity override (only if the pump or mainline limit blocks the join)</label><textarea placeholder="Written reason for exceeding mainline capacity" maxlength="300" onchange="irdHydReason(this.value)">'+esc(ird.hydReason)+'</textarea>':'')+'</div>':'';
   return '<button class="btn btn-outline" style="width:auto;margin:0 0 10px" onclick="irdBack()">Back to beds</button>'
     +(p&&p.hydraulicState&&p.hydraulicState!=='ENGINEER_APPROVED'?'<div class="note" style="color:#7a4a00;">Pump and mainline values are '+esc(p.hydraulicState)+'. You can plan and dispatch, but water cannot start in the field until an engineer approves them.</div>':'')
-    +rt+zs.map(irdZoneCard_).join('')
+    +busyBox+rt+zs.map(irdZoneCard_).join('')
     +((p&&p.excludedBeds||[]).length?'<div class="note">Left out (not production beds): '+esc(p.excludedBeds.map(x=>x.bedId).join(', '))+'</div>':'')
     +other.map(x=>'<div class="note" style="color:var(--danger);font-weight:600;">'+esc((x.bedId||x.zoneId||x.workerId||'')+': '+x.message)+'</div>').join('')
     +(conf.length?'<div class="note" style="color:#7a4a00;font-weight:600;">This start time conflicts with another run. You will be asked to approve a different slot when you dispatch.</div>':'')
     +'<div class="card ird-sched"><div class="ird-row"><label>Date<input type="date" value="'+esc(ird.date||calToday())+'" onchange="irdSet(\'date\',this.value)"></label><label>Start time<input id="ird-time" type="time" value="'+esc(ird.start)+'" onchange="irdSet(\'start\',this.value)"></label><label>Worker<select onchange="irdSet(\'worker\',this.value)"><option value="">Choose a worker\u2026</option>'+wk+'</select></label></div>'
     +'<div class="note">Leave start time blank to use the zone\u2019s shift window start. Times are shown in this device\u2019s time zone.</div>'
     +(needAck?'<label class="ird-ack"><input type="checkbox" '+(ird.ack?'checked ':'')+'onchange="irdSet(\'ack\',this.checked)"> I accept the estimated flow for the part-zone run</label>':'')
-    +'<button class="btn" style="width:auto;margin:10px 0 0" '+(blocked||ird.busy?'disabled':'')+' onclick="irdDispatch()">'+(ird.busy?'Working\u2026':'Validate and dispatch')+'</button></div>';
+    +'<button class="btn" style="width:auto;margin:10px 0 0" '+(blocked||ird.busy||(ird.busyAsk&&(!String(ird.busyReason||'').trim()||!ird.busyMode))?'disabled':'')+' onclick="irdDispatch()">'+(ird.busy?'Working\u2026':'Validate and dispatch')+'</button></div>';   /* busy-zone dispatch needs the written reason first */
 }
 function irdHTML(){ if(!ird.loaded&&!IRRR.map) irdLoad(); return '<div class="ird">'+hydStrip_()+(ird.step===2?irdStep2_():irdStep1_())+'</div>'; }
 function irrScreen(){
