@@ -3612,7 +3612,7 @@ async function submitOneWorker_(){
       out.adv=out.adv.concat(advisoriesOf_(r));
       out.skipped=[...new Set((r.skipped||[]).map(s=>String((s&&s.bedId)||s)))];
       (r.failed||[]).forEach(f=>out.failed.push(Object.assign({bedId:(f&&f.bedId)||''},f)));
-    }catch(e){ ids.forEach(id=>out.failed.push({ bedId:id, errorCode:(e&&e.message)||'NOT_ASSIGNED', message:(e&&e.message)||'' })); }
+    }catch(e){ const code=(e&&(e.code||e.errorCode))||'NOT_ASSIGNED', msg=(e&&e.message)||''; ids.forEach(id=>out.failed.push({ bedId:id, errorCode:code, message:(code!=='NOT_ASSIGNED'?code+': ':'')+msg })); }
   } else for(const bedId of ids){
     try{
       const r=await irrRuntimeCall_('start-sessions',Object.assign({ bedId:bedId, assignments:[{ activity:d.activity, workerIds:[d.workerId] }], scheduledDate:d.date }, (d.zoneBeds||[]).includes(bedId)?zoneOvPayload('ow'):{}), 60000);
