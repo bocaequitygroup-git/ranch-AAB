@@ -3603,7 +3603,17 @@ async function submitOneWorker_(){
   const d=owD(); if(d.busy||!d.workerId||!d.activity||!d.beds.length) return;
   const ids=d.beds.slice(), out={created:[],skipped:[],failed:[],adv:[]};
   d.busy=true; d.result=null; assignProgress('Assigning '+ids.length+' bed'+(ids.length===1?'':'s')+'…'); owRefresh();
-  for(const bedId of ids){
+  if(String(d.activity||'').trim()==='ACT_031'){
+    /* IRRIGATION: ONE batch call for every selected bed. The server builds one shared zone operation from the whole list, so the beds
+       never collide with each other (IRRIGATION_ZONE_BUSY) and the flow is checked once for the true bed count. */
+    try{
+      const r=await irrRuntimeCall_('start-sessions',{ bedIds:ids, assignments:[{ activity:d.activity, workerIds:[d.workerId] }], scheduledDate:d.date }, 60000);
+      out.created=[...new Set((r.created||[]).map(c=>String((c&&c.bedId)||c)))];
+      out.adv=out.adv.concat(advisoriesOf_(r));
+      out.skipped=[...new Set((r.skipped||[]).map(s=>String((s&&s.bedId)||s)))];
+      (r.failed||[]).forEach(f=>out.failed.push(Object.assign({bedId:(f&&f.bedId)||''},f)));
+    }catch(e){ ids.forEach(id=>out.failed.push({ bedId:id, errorCode:(e&&e.message)||'NOT_ASSIGNED', message:(e&&e.message)||'' })); }
+  } else for(const bedId of ids){
     try{
       const r=await irrRuntimeCall_('start-sessions',Object.assign({ bedId:bedId, assignments:[{ activity:d.activity, workerIds:[d.workerId] }], scheduledDate:d.date }, (d.zoneBeds||[]).includes(bedId)?zoneOvPayload('ow'):{}), 60000);
       if((r.created||[]).length) out.created.push(bedId);
