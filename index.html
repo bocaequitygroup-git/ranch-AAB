@@ -3603,7 +3603,7 @@ async function submitOneWorker_(){
   const d=owD(); if(d.busy||!d.workerId||!d.activity||!d.beds.length) return;
   const ids=d.beds.slice(), out={created:[],skipped:[],failed:[],adv:[]};
   d.busy=true; d.result=null; assignProgress('Assigning '+ids.length+' bed'+(ids.length===1?'':'s')+'…'); owRefresh();
-  if(String(d.activity||'').trim()==='ACT_031'){
+  if(irrIsAct_(d.activity)){   // handles 'ACT_031' and 'ACT_031: Irrigation' alike
     /* IRRIGATION: ONE batch call for every selected bed. The server builds one shared zone operation from the whole list, so the beds
        never collide with each other (IRRIGATION_ZONE_BUSY) and the flow is checked once for the true bed count. */
     try{
