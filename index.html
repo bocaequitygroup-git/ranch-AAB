@@ -6083,7 +6083,7 @@ function irrCardHTML(it,i){
 function irrAuthLines_(r){
   const out=[], n=v=>v==null?'—':Number(v).toLocaleString('en-US');
   ((r&&r.authorization)||[]).forEach(a=>{
-    out.push(`${a.bedId}: Zone valve runs ${n(a.minutes)} min (shared)${(a.ownMinutes!=null)?' · This bed\'s budget: '+n(a.ownMinutes)+' min'+(a.budgetGallons!=null?' · '+n(a.budgetGallons)+' gal':''):''}${(a.flags&&a.flags.length)?' · '+a.flags.join(', '):''}${a.gallons!=null?' · '+n(a.gallons)+' gal':''} (${a.basis==='SYSTEM_CALCULATED'?'calculated':a.basis==='MANAGER_DURATION'?'manager duration':(a.basis||'authorized')}${(a.flags&&a.flags.length)?'; '+a.flags.join(', '):''})`);
+    out.push(`${a.bedId}: Zone valve runs ${n(a.minutes)} min (shared)${(a.ownMinutes!=null)?' · This bed\'s budget: '+n(a.ownMinutes)+' min'+(a.budgetGallons!=null?' · '+n(a.budgetGallons)+' gal':''):''}${(a.flags&&a.flags.length)?' · '+a.flags.join(', '):''}${a.gallons!=null?' · '+n(a.gallons)+' gal':''} (${a.basis==='SYSTEM_CALCULATED'?'calculated':a.basis==='BED_CALCULATED'?'calculated for this bed':a.basis==='MANAGER_DURATION'?'manager duration':(a.basis||'authorized')}${(a.flags&&a.flags.length)?'; '+a.flags.join(', '):''})`);
   });
   ((r&&r.failed)||[]).forEach(f=>{
     const d=typeof f.detail==='string'?f.detail:((f.detail&&(f.detail.message||f.detail.errorCode))||'');
