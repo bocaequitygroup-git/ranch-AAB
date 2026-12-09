@@ -992,18 +992,8 @@ async function irrProfRefresh(ids,onlyStale){
 /* The estimated-flow acknowledgement, asked ONCE before the request. The server still refuses an unacknowledged estimate on a part-zone run, but the
  * manager has already seen the estimate on every bed, so the request is no longer built, refused and rebuilt (the old error-then-retry doubled the work).
  * Returns {} (nothing to acknowledge), {flowEstimateAcknowledged:true}, or null when the manager cancels (assign nothing). */
-async function irrEstimateAck_(beds){
-  if(!IRRP.map) await irrProfLoad_(true);
-  const ids=(beds||[]).filter(id=>{ const p=irrProfOf_(id); return p&&p.gpmSource==='ESTIMATED'&&p.budgetGal!=null; });
-  if(!ids.length) return {};
-  const n=(beds||[]).length;
-  const body='<b>Multiple-bed irrigation assignment</b>'
-    +'<div class="qsub" style="margin:2px 0 10px;text-transform:none;letter-spacing:0;">'+ids.length+' of '+n+' selected bed'+(n===1?'':'s')+' use an estimated flow (a zone\u2019s metered flow shared across its beds), not a measured one. Review each bed below \u2014 its own water budget, flow basis, runtime and valve instruction. Each bed keeps its own water authorization; no zone or batch figure is used as any one bed\u2019s requirement.</div>'
-    +ids.map(irrAckBedRow_).join('')
-    +'<div class="note" style="margin-top:2px;">Acknowledging records that you reviewed each estimated bed above, by you. Assign anyway?</div>';
-  const ok=await irrAskHtml_(body);
-  return ok?{flowEstimateAcknowledged:true}:null;
-}
+/* Estimated flow is a valid bed flow. It is labelled ESTIMATED on every card and record. No acknowledgement popup is asked. */
+async function irrEstimateAck_(beds){ return {}; }
 /* Overlapping loads are coalesced: while one is running, any further loadToday() call (a Refresh tap, or a write action
  * that wants fresh data afterwards) queues exactly ONE follow-up run and awaits it, so callers still get data read after
  * their change, but the server never has several of these heavy requests running at once. */
@@ -6044,20 +6034,13 @@ function irrZoneTrack(key,beds,res,err){
   // server-side authorization / bed-flow rules. Nothing is held here; the server's own refusals are shown as they arrive.
   return false;
 }
-/* ACT_031 runtime: the server calculates it from the water budget. Only when it has none for a bed (off-schedule, pre-plant soak) does it refuse
- * with RUNTIME_UNAVAILABLE; then the manager enters a Duration once, which applies only to those beds, and the same request is sent again. */
-function irrNeedsRuntime_(err,res){
-  if(err && (err.code==='RUNTIME_UNAVAILABLE' || /No calculated runtime/.test(String(err.message||'')))) return String(err.message||'');
-  const f=res&&(res.failed||[]).find(x=>x&&(x.errorCode==='RUNTIME_UNAVAILABLE'||/No calculated runtime/.test(JSON.stringify(x))));
-  return f?String(f.message||'Some beds have no calculated runtime.'):'';
-}
 /* Server asks for the manager's acknowledgement of an ESTIMATED flow (a partial-zone run). Returns the message, or ''. */
 function irrNeedsFlowAck_(err,res){
   if(err && err.code==='FLOW_ESTIMATE_ACKNOWLEDGEMENT_REQUIRED') return String(err.message||'');
   const f=res&&[...(res.failed||[]),...(res.problems||[])].find(x=>x&&(x.errorCode==='FLOW_ESTIMATE_ACKNOWLEDGEMENT_REQUIRED'||/FLOW_ESTIMATE_ACKNOWLEDGEMENT_REQUIRED/.test(JSON.stringify(x))));
   return f?String(f.message||'This run uses an estimated flow.'):'';
 }
-/* Retries an irrigation call after asking the manager for what the server needs: a runtime (prompt), then the flow-estimate
+/* Retries an irrigation call after asking the manager for the flow-estimate acknowledgement (the only question the server can ask).
    acknowledgement (confirm). Nothing is sent again unless the manager answers; cancelling assigns nothing. */
 /* In-page question box. Browser prompt()/confirm() can be silently blocked and then read as Cancel.
    Resolves null on Cancel; otherwise the typed text (needInput) or true. */
@@ -6108,13 +6091,6 @@ async function irrRuntimeCall_(action,payload,timeoutMs){
   for(let attempt=0; attempt<3; attempt++){
     res=null; err=null;
     try{ res=await apiCall(action,p,timeoutMs); }catch(e){ err=e; }
-    const need=irrNeedsRuntime_(err,res);
-    if(need){
-      const raw=await irrAsk_(need+'\n\nEnter the runtime in minutes for those beds only:',true);
-      const mins=Number(String(raw==null?'':raw).trim());
-      if(!(mins>0)) throw apiError('Assignment cancelled. Nothing was assigned.');
-      p=Object.assign({},p,{runtimeMinutes:mins}); continue;
-    }
     const flow=irrNeedsFlowAck_(err,res);
     if(flow && p.flowEstimateAcknowledged!==true){
       if(!(await irrAsk_(flow+'\n\nThis flow is an estimate, not a measured value. Acknowledge it and assign?'))) throw apiError('Assignment cancelled. Nothing was assigned.');
@@ -6194,17 +6170,30 @@ const IRR_SRC={ET:'Depth from the ET you entered',ET_PROJECTED:'Depth projected 
 function irrWaterHTML(it){
   const w=it.water; if(!w) return '';
   const n=v=>v==null?'—':Number(v).toLocaleString('en-US');
-  return `<div class="irr-wt"><b>${w.netInches!=null?w.netInches+' in net':'Depth not set'}</b>${w.totalGallons!=null?` · <b>${n(w.totalGallons)} gal</b>`:''}${w.maxMinutes!=null?` · <b>${w.maxMinutes} min</b> valve run`:''}<span class="irr-src">${esc(IRR_SRC[w.source]||'')}${w.kc?' · Kc '+w.kc:''}</span></div>${(w.alerts||[]).map(a=>`<div class="irr-al">⚠ ${esc(a)}</div>`).join('')}`;
+  return `<div class="irr-wt"><b>${w.netInches!=null?w.netInches+' in net':'Depth not set'}</b><span class="irr-src">${esc(IRR_SRC[w.source]||'')}${w.kc?' · Kc '+w.kc:''}</span></div>${(w.alerts||[]).map(a=>`<div class="irr-al">⚠ ${esc(a)}</div>`).join('')}`;
 }
+/* Zone Valve Reservation for one day. SHARED ZONE-LEVEL FIGURES: a zone's valve runs once for every bed that runs together, so its runtime is the
+   LONGEST profile runtime among those beds and its gallons the sum of their profile budgets. Built from each bed's stored irrigation profile (IRRP),
+   the same source as the bed card. Nothing here is an individual bed requirement. */
 function irrZonePanel(day){
-  const zr=((irr.data&&irr.data.water&&irr.data.water.zoneRuns)||[]).filter(z=>z.date===day); if(!zr.length) return '';
-  return `<div class="cal-align"><b>Valve plan for this day</b>${zr.map(z=>`<div class="irr-zr"><b>${esc(z.zoneId.replace('IRR-',''))}</b>${z.shiftWindow?`<span>shift ${esc(z.shiftWindow)}</span>`:''}<span>${z.gallons!=null?Number(z.gallons).toLocaleString('en-US')+' gal':'gallons n/a'}</span><span>${z.minutes!=null?z.minutes+' min':'minutes n/a'}</span><span>${esc(z.cohortIds.join(', '))}</span>${z.mixedDepth?'<span class="irr-z">cohorts in this zone need different run times: the valve runs the longest</span>':''}</div>`).join('')}</div>`;
+  if(!IRRP.map){ irrProfLoad_(); return ''; }
+  const items=((irr.data&&irr.data.items)||[]).filter(it=>it.date===day), Z={};
+  items.forEach(it=>(it.beds||[]).forEach(b=>{
+    const p=irrProfOf_(b.bedId); if(!p||p.state!=='READY'||!p.zoneId) return;
+    const z=String(p.zoneId).toUpperCase(), o=Z[z]||(Z[z]={zoneId:z,beds:[],cohorts:[],minutes:0,gallons:0,mins:[]});
+    o.beds.push(b.bedId); if(!o.cohorts.includes(it.cohortId)) o.cohorts.push(it.cohortId);
+    if(p.runtimeMin>o.minutes) o.minutes=p.runtimeMin; o.mins.push(p.runtimeMin); if(p.budgetGal!=null) o.gallons+=Number(p.budgetGal);
+  }));
+  const zs=Object.values(Z); if(!zs.length) return '';
+  return `<div class="cal-align"><b>Zone Valve Reservation</b><div class="qsub">Shared zone figures: the valve runs once for all beds in the zone. These are not individual bed requirements.</div>${zs.map(z=>{ const differ=z.mins.some(m=>m!==z.minutes); return `<div class="irr-zr"><b>${esc(z.zoneId.replace('IRR-',''))}</b><span>${z.beds.length} bed${z.beds.length===1?'':'s'}</span><span>${z.gallons?Number(z.gallons).toLocaleString('en-US',{maximumFractionDigits:1})+' gal (sum of bed budgets)':'gallons n/a'}</span><span>${z.minutes?irrpN_(z.minutes)+' min (longest bed)':'minutes n/a'}</span><span>${esc(z.cohorts.join(', '))}</span>${differ?'<span class="irr-z">beds in this zone need different run times: the valve runs the longest</span>':''}</div>`; }).join('')}</div>`;
 }
+/* Per-bed gallons and runtime, straight from the stored bed irrigation profile (IRRP). Nothing from the calendar. */
+function irrBedProfFigs_(bedId){ const p=irrProfOf_(bedId); if(!p||p.state!=='READY'||p.budgetGal==null) return ''; return `<span class="irr-z">${irrpN_(p.budgetGal)} gal · ${irrpN_(p.runtimeMin)} min</span>`; }
 function irrCardHTML(it,i){
   const st=irrWorst(it), c=IRR_ST[st], sel=irrSel(it), canAssign=irrItemOpen(it)&&it.beds.some(irrAssignable), workers=irr.workers||[];
   const fmt=n=>n==null?'—':Number(n).toLocaleString('en-US');
   const beds=it.beds.map(b=>{ const a=irrItemOpen(it)&&irrAssignable(b), x=IRR_ST[b.status];
-    return `<label class="irr-bed">${a?`<input type="checkbox" ${sel.beds.includes(b.bedId)?'checked':''} onchange="irrToggle(${i},'beds','${esc(b.bedId)}')">`:''}<b>${esc(b.bedId)}</b>${a?irrReadyChip_(b.bedId):''}${a?irrProfChip_(b.bedId):''}${b.plan&&b.plan.displaced?bedStickers({plan:b.plan},''):''}${b.zoneId?`<span class="irr-z">${esc(b.zoneId.replace('IRR-',''))}${b.shiftWindow?' · shift '+esc(b.shiftWindow):''}</span>`:''}${(b.gallons!=null||b.minutes!=null)?`<span class="irr-z">${b.gallons!=null?fmt(b.gallons)+' gal':''}${b.gallons!=null&&b.minutes!=null?' · ':''}${b.minutes!=null?b.minutes+' min':''}</span>`:''}<span class="irr-st" style="--c:${x[1]}">${x[0]}${b.workerName?' · '+esc(b.workerName):''}</span></label>`; }).join('');
+    return `<label class="irr-bed">${a?`<input type="checkbox" ${sel.beds.includes(b.bedId)?'checked':''} onchange="irrToggle(${i},'beds','${esc(b.bedId)}')">`:''}<b>${esc(b.bedId)}</b>${a?irrReadyChip_(b.bedId):''}${a?irrProfChip_(b.bedId):''}${b.plan&&b.plan.displaced?bedStickers({plan:b.plan},''):''}${b.zoneId?`<span class="irr-z">${esc(b.zoneId.replace('IRR-',''))}${b.shiftWindow?' · shift '+esc(b.shiftWindow):''}</span>`:''}${irrBedProfFigs_(b.bedId)}<span class="irr-st" style="--c:${x[1]}">${x[0]}${b.workerName?' · '+esc(b.workerName):''}</span></label>`; }).join('');
   const zk=it.cohortId+'|'+it.date;
   const ws=canAssign?`${irrZoneBtns_(i,it)}<div class="irr-w">${workers.length?workers.map(w=>`<label class="irr-chip"><input type="checkbox" ${sel.workers.includes(w.id)?'checked':''} onchange="irrToggle(${i},'workers','${esc(w.id)}')">${esc(w.name||w.id)}</label>`).join(''):'<span class="note">Loading workers…</span>'}</div>
      <button class="btn" style="width:auto;margin:8px 0 0" ${irr.sending?'disabled':''} onclick="irrAssign(${i})">${irr.sending?'Assigning…':'Assign irrigation'}</button>`:'';
@@ -6219,8 +6208,13 @@ function irrCardHTML(it,i){
  * water rows. Nothing is calculated in the browser. Labor time and hydraulic runtime are separate. Inspection lives in the activity notes. */
 function irrAuthLines_(r){
   const out=[], n=v=>v==null?'—':Number(v).toLocaleString('en-US');
+  const zonesDone={};
   ((r&&r.authorization)||[]).forEach(a=>{
-    out.push(`${a.bedId}: Zone valve runs ${n(a.minutes)} min (shared)${(a.ownMinutes!=null)?' · This bed\'s budget: '+n(a.ownMinutes)+' min'+(a.budgetGallons!=null?' · '+n(a.budgetGallons)+' gal':''):''}${(a.flags&&a.flags.length)?' · '+a.flags.join(', '):''}${a.gallons!=null?' · '+n(a.gallons)+' gal':''} (${a.basis==='SYSTEM_CALCULATED'?'calculated':a.basis==='BED_PROFILE'?'from the bed irrigation profile'+(a.bedGpm!=null?' at '+n(a.bedGpm)+' GPM '+(a.gpmSource==='MEASURED'?'measured':'estimated'):'')+(a.profileSource==='REFRESHED'?', refreshed at assignment':''):a.basis==='BED_CALCULATED'?'calculated for this bed':a.basis==='MANAGER_DURATION'?'manager duration':(a.basis||'authorized')}${(a.flags&&a.flags.length)?'; '+a.flags.join(', '):''})`);
+    const src=a.basis==='BED_PROFILE'?'from the bed irrigation profile'+(a.bedGpm!=null?' at '+n(a.bedGpm)+' GPM '+(a.gpmSource==='MEASURED'?'measured':'estimated'):'')+(a.profileSource==='REFRESHED'?', refreshed at assignment':''):(a.basis||'authorized');
+    const gal=a.budgetGallons!=null?' \u00b7 '+n(a.budgetGallons)+' gal':'';
+    out.push(`${a.bedId}: bed runtime ${n(a.ownMinutes!=null?a.ownMinutes:a.minutes)} min${gal} (${src})${(a.flags&&a.flags.length)?'; '+a.flags.join(', '):''}`);
+    const zk=String(a.zoneId||'').toUpperCase();
+    if(zk&&!zonesDone[zk]){ zonesDone[zk]=1; out.push(`${zk.replace('IRR-','')}: zone valve reservation ${n(a.minutes)} min (shared zone figure for all beds in this zone, not an individual bed requirement)`); }
   });
   ((r&&r.failed)||[]).forEach(f=>{
     const d=typeof f.detail==='string'?f.detail:((f.detail&&(f.detail.message||f.detail.errorCode))||'');
@@ -6480,36 +6474,33 @@ function irdBusyMode(v){ ird.busyMode=String(v||''); if(ird.step===2) irdPreview
 function irdToggle(id){ if(ird.sel[id]) delete ird.sel[id]; else ird.sel[id]=true; irdReset_(); render(); }
 function irdClear(){ ird.sel={}; irdReset_(); render(); }
 function irdPick(kind,val){ if(!val) return; (irdBeds_()||[]).forEach(b=>{ if(!irdOk_(b).ok) return; const hit=kind==='block'?b.blockId===val:kind==='zone'?b.zoneId===val:b.cropId===val; if(hit) ird.sel[b.bedId]=true; }); irdReset_(); render(); }
-function irdPayload_(dry){ const zr={}; Object.keys(ird.zoneMin).forEach(z=>{ const m=Number(ird.zoneMin[z]); if(m>0) zr[z]=m; });
-  return { bedIds:Object.keys(ird.sel), date:ird.date||calToday(), startTime:ird.start||undefined, workerIds:ird.worker?[ird.worker]:[], flowEstimateAcknowledged:ird.ack, zoneRuntimes:Object.keys(zr).length?zr:undefined, dryRun:dry, zoneBusyOverrideReason:(String(ird.busyReason||'').trim()||undefined), zoneBusyOverrideMode:(String(ird.busyReason||'').trim()?(ird.busyMode||undefined):undefined), hydraulicOverrideReason:(String(ird.busyReason||'').trim()&&ird.busyMode==='JOIN_ACTIVE_OPERATION'&&String(ird.hydReason||'').trim())?String(ird.hydReason).trim():undefined }; }
+function irdPayload_(dry){ return { bedIds:Object.keys(ird.sel), date:ird.date||calToday(), startTime:ird.start||undefined, workerIds:ird.worker?[ird.worker]:[], flowEstimateAcknowledged:ird.ack, dryRun:dry, zoneBusyOverrideReason:(String(ird.busyReason||'').trim()||undefined), zoneBusyOverrideMode:(String(ird.busyReason||'').trim()?(ird.busyMode||undefined):undefined), hydraulicOverrideReason:(String(ird.busyReason||'').trim()&&ird.busyMode==='JOIN_ACTIVE_OPERATION'&&String(ird.hydReason||'').trim())?String(ird.hydReason).trim():undefined }; }
 async function irdPreview(){
   if(ird.busy) return; if(!Object.keys(ird.sel).length){ toast('Choose at least one bed.'); return; }
   ird.busy=true; ird.err=''; render();
   try{ ird.prev=await apiCall('assign-irrigation',irdPayload_(true),60000); ird.needRt=''; ird.step=2; }
-  catch(e){ ird.prev=null; if(e.code==='RUNTIME_UNAVAILABLE'){ ird.needRt=e.message; ird.step=2; } else { if(e.code==='IRRIGATION_ZONE_BUSY') ird.busyAsk=true; ird.err=e.message||'Could not preview the zones.'; } }
+  catch(e){ ird.prev=null; { if(e.code==='IRRIGATION_ZONE_BUSY') ird.busyAsk=true; ird.err=e.message||'Could not preview the zones.'; } }
   ird.busy=false; render();
 }
 function irdSet(k,v){ ird[k]=v; if(k==='ack'||k==='worker'){ render(); return; } if(ird.step===2) irdPreview(); else render(); }
-function irdSetMin(z,v){ ird.zoneMin[z]=v; }
 function irdBack(){ ird.step=1; render(); }
 function irdT_(iso,withDate){ if(!iso) return '\u2014'; const d=new Date(iso); if(isNaN(d)) return '\u2014'; return (withDate?d.toLocaleDateString([], {month:'short',day:'numeric'})+' ':'')+d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}); }
 async function irdDispatch(approvedIso){
   if(ird.busy) return; if(!ird.worker){ toast('Choose a worker.'); return; }
-  const z=(ird.prev&&ird.prev.zones)||[]; if(z.some(x=>x.needsFlowAck)&&!ird.ack){ toast('Acknowledge the estimated flow first.'); return; }
+  const z=(ird.prev&&ird.prev.zones)||[]; 
   irdCloseConf(); ird.busy=true; render();
   try{
     const p=irdPayload_(false); if(approvedIso){ p.alternativeSlotApproved=true; p.approvedStartTime=approvedIso; }
     const r=await apiCall('assign-irrigation',p,60000), adv=advisoryLines_(advisoriesOf_(r)), auth=irrAuthLines_(r);
     const msg='Irrigation dispatched: '+r.created+' task'+(r.created===1?'':'s')+' in '+((r.zoneOperations||[]).length||Object.keys(irdSelZones_()).length)+' zone operation'+(((r.zoneOperations||[]).length||1)===1?'':'s')+'.';
-    ird.sel={}; ird.step=1; ird.start=''; ird.ack=false; ird.zoneMin={}; irdReset_(); ird.busy=false;
+    ird.sel={}; ird.step=1; ird.start=''; ird.ack=false; irdReset_(); ird.busy=false;
     if(adv.length||auth.length) assignDialog('Irrigation dispatched',[msg].concat(auth),{tone:'ok',advisories:adv}); else toast(msg);
     irrLoad(true); render();
   }catch(e){
     ird.busy=false;
     if(e.code==='IRRIGATION_ZONE_BUSY'){ ird.busyAsk=true; ird.err=e.message||'Another irrigation run is using this zone.'; render(); return; }
     if(e.code==='SCHEDULE_CONFLICT_APPROVAL_REQUIRED'||e.code==='NO_SAME_DAY_SLOT'){ irdConflict_(e); render(); return; }
-    if(e.code==='RUNTIME_UNAVAILABLE'){ ird.needRt=e.message; ird.prev=null; }
-    else ird.err=e.message||'Could not dispatch irrigation.';
+    ird.err=e.message||'Could not dispatch irrigation.';
     render(); toast(e.message||'Could not dispatch irrigation.',6000);
   }
 }
@@ -6554,26 +6545,26 @@ function irdZoneCard_(z){
   const flowBad=z.gpm==null, auto=z.cutoffAuthority&&z.cutoffAuthority!=='TIME_BASED_FALLBACK';
   return '<div class="card ird-zone"><div class="ird-zh"><b>'+esc(z.zoneId||'Unknown zone')+'</b>'+(z.valveBox?'<span class="chip chip-neutral">'+esc(z.valveBox)+'</span>':'')+'<span class="chip '+(z.wholeZone?'chip-ok':'chip-warn')+'">'+(z.wholeZone?'Whole zone':'Part of zone')+'</span></div>'
     +'<div class="ird-kv"><div><b>Open ('+(z.openBeds||[]).length+')</b> '+esc((z.openBeds||[]).join(', '))+'</div><div><b>Verify closed ('+(z.verifyClosedBeds||[]).length+')</b> '+esc((z.verifyClosedBeds||[]).join(', ')||'none')+'</div>'+(z.flushBed?'<div><b>Tail flush</b> '+esc(z.flushBed)+'</div>':'')+'</div>'
-    +'<div class="ird-nums"><div><small>Zone demand</small><b>'+(z.totalGallons!=null?Number(z.totalGallons).toLocaleString()+' gal':'Not calculated')+'</b></div><div><small>Delivery</small><b style="'+(flowBad?'color:var(--danger)':'')+'">'+(flowBad?'Flow missing':Number(z.gpm).toFixed(2)+' GPM')+'</b></div><div><small>Runtime</small><b>'+Number(z.minutes).toFixed(2)+' min</b></div><div><small>Window</small><b>'+esc(irdT_(z.scheduledStartTime))+' \u2192 '+esc(irdT_(z.scheduledEndTime))+'</b></div></div>'
+    +'<div class="ird-nums"><div><small>Zone demand (sum of bed budgets)</small><b>'+(z.totalGallons!=null?Number(z.totalGallons).toLocaleString()+' gal':'Not calculated')+'</b></div><div><small>Delivery</small><b style="'+(flowBad?'color:var(--danger)':'')+'">'+(flowBad?'Flow missing':Number(z.gpm).toFixed(2)+' GPM')+'</b></div><div><small>Runtime</small><b>'+Number(z.minutes).toFixed(2)+' min</b></div><div><small>Window</small><b>'+esc(irdT_(z.scheduledStartTime))+' \u2192 '+esc(irdT_(z.scheduledEndTime))+'</b></div></div>'
     +(flowBad?'<div class="note" style="color:var(--danger);font-weight:600;">'+esc(z.flowMessage||'Flow rate is missing for this zone.')+'</div>':'')
-    +(z.needsFlowAck?'<div class="note" style="color:#7a4a00;">Flow is an estimate (not every selected bed has a verified GPM). Acknowledge it below to dispatch.</div>':'')
+    +(z.estimatedFlow?'<div class="note" style="color:#7a4a00;">Flow is ESTIMATED: the zone\u2019s metered flow shared across its beds. It is not a measured value.</div>':'')
     +irdBedTable_(z)
-    +'<div class="ird-cut '+(auto?'ok':'')+'">'+(auto?'Cutoff: '+esc(z.cutoffAuthority):'Time-based cutoff: each bed\u2019s worker gets a timer for that bed\u2019s runtime (zone reserved for '+Number(z.minutes).toFixed(2)+' min)'+(z.totalGallons!=null?' (target '+Number(z.totalGallons).toLocaleString()+' gal)':'')+(z.cutoffAlertOnly!==false?'. Alert only: the timer does not shut the water off; the worker closes the valve.':''))+'</div></div>';
+    +'<div class="ird-cut '+(auto?'ok':'')+'">'+(auto?'Cutoff: '+esc(z.cutoffAuthority):'Time-based cutoff: each bed\u2019s worker gets a timer for that bed\u2019s runtime (shared zone valve reservation '+Number(z.minutes).toFixed(2)+' min)'+(z.totalGallons!=null?' (target '+Number(z.totalGallons).toLocaleString()+' gal)':'')+(z.cutoffAlertOnly!==false?'. Alert only: the timer does not shut the water off; the worker closes the valve.':''))+'</div></div>';
 }
 /* Per-bed figures exactly as they will be frozen onto each worker's task (assign-irrigation dryRun bedDetails). Same labels as the bed card. */
 function irdBedTable_(z){
   const rows=(z.bedDetails||[]); if(!rows.length) return '';
   const n=v=>v==null||v===''?'\u2014':irrpN_(v), valve=[z.valveBox].filter(Boolean).join(' ')||irrZoneValveTxt_(z.zoneId);
-  const basis=b=>b.basis==='BED_PROFILE'?(b.profileSource==='REFRESHED'?'Profile (refreshed now)':'Profile (stored)'):b.basis==='BED_REQUIREMENT'?'Established requirement':b.basis==='MANAGER_ENTERED'?'Manager zone runtime':b.basis==='MANAGER_DURATION'?'Manager duration':b.basis==='SUPPLEMENTAL_GALLONS'?'Additional water':(b.basis||'\u2014');
+  const basis=b=>b.basis==='BED_PROFILE'?(b.profileSource==='REFRESHED'?'Profile (refreshed now)':'Profile (stored)'):b.basis==='SUPPLEMENTAL_GALLONS'?'Additional water':(b.basis||'\u2014');
   return '<div class="irp-wrap"><table class="irp-tbl"><thead><tr><th>Bed</th><th>Water budget</th><th>Runtime</th><th>Bed GPM</th><th>Flow source</th><th>Zone</th><th>Valve</th><th>Schedule rule</th><th>From</th></tr></thead><tbody>'
     +rows.map(b=>'<tr><td><b>'+esc(b.bedId)+'</b></td><td>'+n(b.budgetGallons)+(b.budgetGallons!=null?' gal':'')+'</td><td>'+n(b.ownMinutes)+(b.ownMinutes!=null?' min':'')+'</td><td>'+n(b.bedGpm)+'</td><td'+(b.gpmSource==='ESTIMATED'?' style="color:#7a4a00;font-weight:600"':'')+'>'+esc(irrGpmSrcTxt_(b.gpmSource))+'</td><td>'+esc(b.zoneId||z.zoneId||'')+'</td><td>'+esc(valve||'\u2014')+'</td><td>'+esc(b.rule||'\u2014')+'</td><td>'+esc(basis(b))+(b.profileMessage?'<div style="color:#7a4a00;font-size:12px;">Profile: '+esc(b.profileMessage)+'</div>':'')+'</td></tr>').join('')
     +'</tbody></table></div>';
 }
 function irdStep2_(){
   const p=ird.prev, zs=(p&&p.zones)||[], probs=(p&&p.problems)||[], other=probs.filter(x=>x.errorCode!=='SCHEDULE_CONFLICT_APPROVAL_REQUIRED'), conf=probs.filter(x=>x.errorCode==='SCHEDULE_CONFLICT_APPROVAL_REQUIRED');
-  const rt=ird.needRt?'<div class="card"><b>Runtime needed</b><div class="note">'+esc(ird.needRt)+'</div>'+Object.keys(irdSelZones_()).sort().map(z=>'<label class="ird-rt">'+esc(z)+' <input type="number" min="1" step="0.01" placeholder="minutes" value="'+esc(ird.zoneMin[z]||'')+'" onchange="irdSetMin(\''+z+'\',this.value)"></label>').join('')+'<button class="btn" style="width:auto;margin:8px 0 0" onclick="irdPreview()">Recalculate</button></div>':'';
+  const rt='';
   const wk=(state.workers||[]).map(w=>'<option value="'+esc(w.workerId)+'" '+(w.workerId===ird.worker?'selected':'')+'>'+esc(w.name||w.workerId)+'</option>').join('');
-  const needAck=zs.some(z=>z.needsFlowAck), blocked=!p||!zs.length||other.length||zs.some(z=>z.gpm==null);
+  const needAck=false, blocked=!p||!zs.length||other.length||zs.some(z=>z.gpm==null);
   const busyBox=ird.busyAsk?'<div class="card" style="border-color:#7a4a00;"><b>Zone is in use by another run</b><div class="note">'+esc(ird.err||'Another irrigation run is using this zone.')+'</div><label class="irr-in-l">How should these beds share the zone?</label><select onchange="irdBusyMode(this.value)"><option value="">Choose…</option><option value="JOIN_ACTIVE_OPERATION" '+(ird.busyMode==='JOIN_ACTIVE_OPERATION'?'selected':'')+'>Join the running run (keeps its cutoff; valve time is not extended)</option><option value="OVERRIDE_PARALLEL_RUN" '+(ird.busyMode==='OVERRIDE_PARALLEL_RUN'?'selected':'')+'>Start a separate run in this zone</option></select><textarea placeholder="Written reason (required, logged under your name)" maxlength="300" onchange="irdBusyReason(this.value)">'+esc(ird.busyReason)+'</textarea>'+(ird.busyMode==='JOIN_ACTIVE_OPERATION'?'<label class="irr-in-l">Mainline capacity override (only if the pump or mainline limit blocks the join)</label><textarea placeholder="Written reason for exceeding mainline capacity" maxlength="300" onchange="irdHydReason(this.value)">'+esc(ird.hydReason)+'</textarea>':'')+'</div>':'';
   return '<button class="btn btn-outline" style="width:auto;margin:0 0 10px" onclick="irdBack()">Back to beds</button>'
     +(p&&p.hydraulicState&&p.hydraulicState!=='ENGINEER_APPROVED'?'<div class="note" style="color:#7a4a00;">Pump and mainline values are '+esc(p.hydraulicState)+'. You can plan and dispatch, but water cannot start in the field until an engineer approves them.</div>':'')
@@ -8384,32 +8375,31 @@ function openIrrReview(){
   openModal('irr-review',{}); IR2.open=''; ir2Load(true);
 }
 /* ---- Target vs actual (read only) ----
- * The planned numbers are never stored on the run, so they are read from the irrigation calendar for the run's day (same numbers the worker card showed:
- * bed gallons, zone run minutes, net depth). Nothing here writes: the original target is only displayed next to what the worker recorded. A run with no
+ * The planned numbers are never stored on the run, so they are read from the irrigation calendar for the run's day (planned water and runtime are the bed's stored irrigation
+ * profile; net depth is the calendar's). Nothing here writes: the original target is only displayed next to what the worker recorded. A run with no
  * calendar entry (off-schedule) simply shows "No calendar target". IR2.tgt[logId] = {st:'loading'|'ok'|'none'|'err', ...}. */
 IR2.tgt={}; IR2.calDay={}; IR2.req={};
 function ir2LocalDay_(v){ const d=new Date(v); if(isNaN(d)) return ''; const p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); }
 function ir2ShiftDay_(day,n){ const d=new Date(day+'T12:00:00'); d.setDate(d.getDate()+n); return ir2LocalDay_(d); }
+/* Planned figures for a past run = the authorization FROZEN on the task at assignment: Budgeted_Gallons (or Calculated_Gallons on older
+   records), Own_Minutes (this bed's runtime), Authorized_Minutes (the zone's shared valve reservation) and Bed_GPM_Source. Read from the
+   run's own log row only. Never recalculated from the current bed profile, never taken from the calendar. A figure the record does not hold
+   stays blank ("not recorded"); it is never estimated here. */
 async function ir2LoadTarget_(logId){
   const d=IR2_D.find(x=>x.r.Activity_Log_ID===logId); if(!d||IR2.tgt[logId]) return;
-  const day=ir2LocalDay_(d.r.Start_Time), bed=String(d.r.Bed_ID||'').trim(); if(!day||!bed){ IR2.tgt[logId]={st:'none'}; return; }
-  IR2.tgt[logId]={st:'loading'}; ir2Redraw_();
-  try{
-    if(!IR2.calDay[day]) IR2.calDay[day]=apiCall('get-irrigation-calendar',{from:ir2ShiftDay_(day,-1),to:ir2ShiftDay_(day,1)},60000);
-    const cal=await IR2.calDay[day];
-    const hits=((cal&&cal.items)||[]).filter(it=>(it.beds||[]).some(b=>String(b.bedId||'').trim()===bed)&&(!d.r.Cohort_ID||!it.cohortId||it.cohortId===d.r.Cohort_ID));
-    hits.sort((a,b)=>(a.date===day?0:1)-(b.date===day?0:1));   /* the run's own day first, then the neighbouring days */
-    const it=hits[0], b=it&&(it.beds||[]).find(x=>String(x.bedId||'').trim()===bed);
-    IR2.tgt[logId]=b?{st:'ok',date:it.date,gal:b.gallons!=null?Number(b.gallons):null,min:b.minutes!=null?Number(b.minutes):null,
-      depth:it.water&&it.water.netInches!=null?Number(it.water.netInches):null,estimated:!!(it.water&&it.water.source&&it.water.source!=='ET')}:{st:'none'};
-  }catch(e){ delete IR2.calDay[day]; IR2.tgt[logId]={st:'err',msg:e.message||'Could not read the calendar.'}; }
+  const r=d.r, num=v=>{ if(v===''||v==null) return null; const x=Number(v); return (isFinite(x)&&x>0)?x:null; };
+  const gal=num(r.Budgeted_Gallons)!=null?num(r.Budgeted_Gallons):num(r.Calculated_Gallons);
+  const min=num(r.Own_Minutes), zoneMin=num(r.Authorized_Minutes);
+  const gpmSource=String(r.Bed_GPM_Source||'').trim().toUpperCase();
+  const st=(gal!=null||min!=null||zoneMin!=null)?'ok':'none';
+  IR2.tgt[logId]={st:st, source:'FROZEN', date:ir2LocalDay_(r.Start_Time), gal:gal, min:min, zoneMin:zoneMin, gpmSource:gpmSource, depth:null};
   ir2Redraw_();
 }
 function ir2CompareHtml_(d){
   const r=d.r, t=IR2.tgt[r.Activity_Log_ID];
   if(!t||t.st==='loading') return `<div class="sub irr-sec">Target vs actual</div><div class="sub">Loading the planned values…</div>`;
   if(t.st==='err') return `<div class="sub irr-sec">Target vs actual</div><div class="sub">Planned values could not be read (${esc(t.msg)}). <button class="dc-mini" onclick="delete IR2.tgt['${esc(r.Activity_Log_ID||'')}'];ir2LoadTarget_('${esc(r.Activity_Log_ID||'')}')">Try again</button></div>`;
-  if(t.st==='none') return `<div class="sub irr-sec">Target vs actual</div><div class="sub">No calendar target for this run (it was not on the irrigation calendar for that bed and day). The recorded values above stand on their own.</div>`;
+  if(t.st==='none') return `<div class="sub irr-sec">Target vs actual</div><div class="sub">No frozen authorization is recorded on this run (an older record without stored figures). The recorded values above stand on their own.</div>`;
   const diff=(act,tgt,unit,dp)=>{ if(act==null||tgt==null) return '<span class="sub">—</span>'; const x=act-tgt, pct=tgt?x/tgt*100:null, big=pct!=null&&Math.abs(pct)>10;
     return `<b${big?' class="irr-over"':''}>${x>0?'+':''}${ir2N(x,dp)} ${unit}${pct!=null?' ('+(x>0?'+':'')+ir2N(pct,1)+'%)':''}</b>`; };
   const long=d.act.min!=null&&d.act.min>IR2_LONG_MIN;
@@ -8417,7 +8407,7 @@ function ir2CompareHtml_(d){
     <tr><td>${d.w&&d.w.hyd!=null?'Water runtime':'Runtime'}</td><td>${t.min!=null?t.min+' min':'—'}</td><td>${d.w&&d.w.hyd!=null?ir2N(d.w.hyd,2)+' min':(d.act.min!=null?d.act.min+' min':'—')}</td><td>${d.w&&d.w.hyd!=null?diff(d.w.hyd,t.min,'min',1):(long?'<span class="sub">not compared: over '+IR2_LONG_MIN+' min usually means the session was left open</span>':diff(d.act.min,t.min,'min',0))}</td></tr>`;
   return `<div class="sub irr-sec">Target vs actual</div>
     <table class="irr-cmp"><thead><tr><th></th><th>Planned</th><th>Recorded</th><th>Difference</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="sub">${t.depth!=null?'Target depth '+esc(t.depth)+' in net. ':''}Planned values are from the irrigation calendar for ${esc(t.date)}${t.estimated?' (estimated depth)':''} and are never changed by this review. The planned runtime is the whole zone's valve run, so it is not a bed-level figure. Water runtime is the water timer.</div>
+    <div class="sub">${t.depth!=null?'Target depth '+esc(t.depth)+' in net. ':''}Planned values are the authorization frozen on this run at assignment, not a recalculation from the current bed profile. ${t.gpmSource==='ESTIMATED'?'Bed flow was ESTIMATED (zone flow shared across its beds), not measured. ':t.gpmSource==='MEASURED'?'Bed flow was measured. ':'Bed flow source is not recorded on this older record. '}${t.zoneMin!=null?'Zone valve reservation for this run (shared zone figure, not an individual bed requirement): '+t.zoneMin+' min. ':''}Water runtime is the water timer.</div>
     <div class="sub"><b>Worker explanation:</b> ${r.Notes?esc(r.Notes):'none given'}</div>
     <div class="sub">Verifying confirms the work record is acceptable. It does not mean the planned amount was used.</div>`;
 }
