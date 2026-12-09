@@ -927,16 +927,16 @@ function irrProfOf_(bedId){ return IRRP.map?(IRRP.map[String(bedId||'').toUpperC
 /* ONE field set, ONE set of labels, for every place the irrigation profile is shown (bed / cohort card, dispatch preview, season rollup legend)
  * and mirrored word for word by the worker app's frozen card: Water budget · Runtime · Bed GPM · Flow source · Zone · Valve · Schedule rule ·
  * Calculated for. f = {budgetGal, runtimeMin, gpm, gpmSource, zoneId, valve, rule, calcFor}. Display only: nothing is calculated here. */
-const IRR_GPM_SRC_={MEASURED:'Measured (approved bed flow test)',ESTIMATED:'Estimated (zone flow shared across its beds)',ORIGINAL_RUN:'Rate of the original run',NONE:'No bed flow (runtime set by manager)'};
+const IRR_GPM_SRC_={MEASURED:'Measured (approved bed flow test)',ESTIMATED:'ESTIMATED \u2014 allocated share of zone flow',ORIGINAL_RUN:'Rate of the original run',NONE:'No bed flow (runtime set by manager)'};
 function irrGpmSrcTxt_(k){ return IRR_GPM_SRC_[String(k||'').toUpperCase()]||(k?String(k):'\u2014'); }
 function irrZoneValveTxt_(zoneId){ const z=(IRRP.zones||{})[String(zoneId||'').toUpperCase()]; if(!z) return ''; return [z.valveId,z.valveBox].filter(Boolean).join(' \u00b7 '); }
 function irrProfFields_(f){
   const v=(x,u)=>x==null||x===''?'<span style="color:var(--ink-soft)">\u2014</span>':esc(irrpN_(x))+(u?' '+u:'');
   const cell=(k,val)=>`<div><small>${k}</small><b>${val}</b></div>`;
   const est=String(f.gpmSource||'').toUpperCase()==='ESTIMATED';
-  return `<div class="irp-grid">${cell('Water budget',v(f.budgetGal,'gal'))}${cell('Runtime',v(f.runtimeMin,'min'))}${cell('Bed GPM',v(f.gpm))}${cell('Flow source',`<span style="${est?'color:#7a4a00':''}">${esc(irrGpmSrcTxt_(f.gpmSource))}</span>`)}${cell('Zone',f.zoneId?esc(String(f.zoneId)):'\u2014')}${cell('Valve',esc(f.valve||'')||'\u2014')}${cell('Schedule rule',esc(f.rule||'')||'\u2014')}${cell('Calculated for',esc(f.calcFor||'')||'\u2014')}</div>`;
+  return `<div class="irp-grid">${cell('Water budget',v(f.budgetGal,'gal'))}${cell('Runtime',v(f.runtimeMin,'min'))}${cell('Bed GPM',v(f.gpm))}${cell('Flow verification',est?'Not individually measured':(String(f.gpmSource||'').toUpperCase()==='MEASURED'?'Approved wet-meter test':'\u2014'))}${cell('Flow source',`<span style="${est?'color:#7a4a00':''}">${esc(irrGpmSrcTxt_(f.gpmSource))}</span>`)}${cell('Zone',f.zoneId?esc(String(f.zoneId)):'\u2014')}${cell('Valve',esc(f.valve||'')||'\u2014')}${cell('Schedule rule',esc(f.rule||'')||'\u2014')}${cell('Calculated for',esc(f.calcFor||'')||'\u2014')}</div>`;
 }
-const irrpN_=v=>v==null?'\u2014':Number(v).toLocaleString('en-US');
+const irrpN_=v=>v==null?'\u2014':Number(v).toLocaleString('en-US',{maximumFractionDigits:4});   // GPM is stored to 4 decimals, gallons / minutes to 3: show what is stored so gallons / GPM = minutes on screen
 /* "1 in every 3 days \u00b7 Clear \u00b7 1.36 GPM est. \u00b7 Zone Z03" */
 function irrProfDetail_(p){ return [p.rule||'', (p.gpm!=null?irrpN_(p.gpm)+' GPM '+(p.gpmSource==='MEASURED'?'measured':'est.'):''), (p.zoneId?'Zone '+String(p.zoneId).replace('IRR-',''):'')].filter(Boolean).join(' \u00b7 '); }
 /* Compact badge for bed rows (irrigation calendar card, dispatch list). */
