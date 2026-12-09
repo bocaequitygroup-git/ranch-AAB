@@ -6511,7 +6511,7 @@ function mockNotice(){
   return MOCK_MODES[ui.pMode]?`<div class="notice">Preview only: changes on this screen stay in the browser and are not written to the workbook. Use the Daily board for real planting, harvest and bed release.</div>`:'';
 }
 /* Loads get-planning-context for all five blocks into state.pp (same cache the Bed layout view uses). */
-const inf={busy:false,err:'',tried:{}};
+const inf={busy:false,err:'',tried:{},irr:null,irrErr:''};
 async function infraLoad(force){
   if(inf.busy) return; inf.busy=true; inf.err=''; inf.tried[ui.pYear]=true; render();
   for(const b of PLAN_BLOCKS){
@@ -6521,6 +6521,10 @@ async function infraLoad(force){
       catch(e){ state.pp[k]={error:errMsg(e)}; }
     }
   }
+  try{
+    const ids={}; PLAN_BLOCKS.forEach(b=>{ const c=state.pp[ppKey(ui.pYear,b)]; ((c&&c.plan&&c.plan.beds)||[]).forEach(r=>{ if(r.cropId&&String(r.cropId).toUpperCase()!=='OPEN') ids[r.cropId]=1; }); });
+    inf.irr=await apiCall('get-season-irrigation-info',{cropIds:Object.keys(ids)},45000); inf.irrErr='';
+  }catch(e){ inf.irr=null; inf.irrErr=errMsg(e); }
   inf.busy=false; render();
 }
 function infraEnsure(){ if(!inf.busy&&!inf.tried[ui.pYear]&&PLAN_BLOCKS.some(b=>!state.pp[ppKey(ui.pYear,b)])) setTimeout(()=>infraLoad(),0); }
@@ -6533,6 +6537,29 @@ function layoutSummary(b){
   return { cap, confirmed:confirmed.length, pending:pending.length, open:Math.max(0,cap-confirmed.length-pending.length), groups, rotation:c.rotation||{}, template:c.template||{} };
 }
 
+/* Irrigation block for one Season Planning block card (data: get-season-irrigation-info, read-only). Reports readiness only; calculates nothing. */
+function infraIrrHtml(b,groups){
+  if(inf.irrErr) return `<div class="note" style="color:var(--danger);">Irrigation info unavailable: ${esc(inf.irrErr)}</div>`;
+  const d=inf.irr; if(!d) return `<div class="note">${inf.busy?'Loading irrigation…':'Irrigation info not loaded.'}</div>`;
+  const B=(d.blocks||{})[b]; if(!B) return `<div class="note">No beds for ${esc(BLOCK_LABELS[b])} in BED_MASTER.</div>`;
+  const chip=(t,k)=>`<span class="chip chip-${k}">${esc(t)}</span>`, n=v=>v==null||v===''?'—':esc(v);
+  const zr=(B.zones||[]).map(z=>{
+    const ok=z.commissioning==='COMMISSIONED';
+    return `<div class="row"><span>${esc(z.zoneId)} · ${z.beds} bed${z.beds===1?'':'s'}${z.sharedWithBlocks&&z.sharedWithBlocks.length?' <span class="note" style="display:inline">(also '+esc(z.sharedWithBlocks.map(x=>BLOCK_LABELS[x]||x).join(', '))+')</span>':''}</span>
+      <span style="text-align:right;">${z.flowGpm?n(z.flowGpm)+' GPM':chip(z.flowStatus==='ZONE_NOT_REGISTERED'?'Zone not registered':'No flow rate','danger')} ${z.shiftWindow?'· '+esc(z.shiftWindow):''} ${chip(ok?'Commissioned':(z.commissioning==='UNKNOWN'?'Status unknown':'Not commissioned'),ok?'ok':'neutral')}</span></div>`; }).join('');
+  const cropIds=[]; Object.keys(groups||{}).forEach(f=>Object.keys(groups[f]).forEach(id=>cropIds.push(id)));
+  const prof=cropIds.sort().map(id=>{ const c=(d.crops||{})[String(id).toUpperCase()];
+    if(!c||c.status!=='OK') return `<div class="row"><span>${esc(id)}</span><span style="text-align:right;">${chip(c&&c.status==='NO_FREQUENCY'?'No watering frequency':'No irrigation profile','danger')}</span></div>`;
+    const gaps=[!c.hasKc?'no Kc (depth stays at profile value)':''].filter(Boolean);
+    return `<div class="row"><span>${esc(id)}</span><span style="text-align:right;">every ${n(c.frequencyDays)} d · ${n(c.depthIn)} in${c.stages>1?' · '+c.stages+' stages':''}${c.dryDown?' · '+esc(c.dryDown):''} ${gaps.length?chip(gaps.join(', '),'neutral'):''}</span></div>`; }).join('');
+  const warn=[]; if(B.noZoneBeds.length) warn.push(B.noZoneBeds.length+' bed(s) have no irrigation zone: '+B.noZoneBeds.slice(0,6).join(', ')+(B.noZoneBeds.length>6?', …':''));
+  if(B.noAreaBeds.length) warn.push(B.noAreaBeds.length+' bed(s) have no area, so gallons cannot be calculated: '+B.noAreaBeds.slice(0,6).join(', ')+(B.noAreaBeds.length>6?', …':''));
+  return `<div class="qsub" style="margin:10px 0 2px;font-weight:700;">Irrigation</div>
+    <div class="row"><span>Beds with an approved flow</span><span>${B.approvedFlowBeds} of ${B.beds}</span></div>
+    ${zr||'<div class="note">No irrigation zones mapped to this block.</div>'}
+    ${warn.map(w=>`<div class="note" style="color:var(--danger);">${esc(w)}</div>`).join('')}
+    ${prof?`<div class="qsub" style="margin:8px 0 2px;font-weight:700;">Watering rule by crop</div>${prof}`:''}`;
+}
 /* ---- Tab: Infrastructure & Crop Groups ---- */
 function infraScreen(){
   infraEnsure();
@@ -6548,13 +6575,14 @@ function infraScreen(){
       <div class="row"><span>Template</span><span>${esc(r.templateId||'—')}${r.rotationYear!=null&&r.rotationYear!==''?' · rotation year '+esc(r.rotationYear):''}</span></div>
       <div class="row"><span>Beds</span><span>${s.cap} total · <b>${s.confirmed}</b> confirmed${s.pending?' · '+s.pending+' modified/pending':''} · ${s.open} open</span></div>
       ${groups?`<div class="qsub" style="margin:8px 0 2px;font-weight:700;">Crop groups in this block</div>${groups}`:`<div class="note">No crops are laid out in ${esc(BLOCK_LABELS[b])} for ${ui.pYear} yet.</div>`}
+      ${infraIrrHtml(b,s.groups)}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
         <button class="dc-mini" onclick="ui.pBlock='${b}';setPMode('plan')">Open bed layout</button>
         <button class="dc-mini" onclick="ui.pBlock='${b}';setPMode('rotation')">Rotation editor</button></div></div>`;
   }).join('');
   return admWrap(`<h2 style="margin:0 0 4px;">Infrastructure layout & crop groups · ${ui.pYear}</h2>
-    <div class="note" style="margin-top:0;">Read from the workbook: BED_MASTER (capacity), BLOCK_ROTATION_PLAN (family and template) and BED_PLANTING_PLAN (what is laid out where). Crop groups are the Crop_Family of each laid-out bed.</div>
-    ${admNotice('bad',esc(inf.err))}${cards}
+    <div class="note" style="margin-top:0;">Read from the workbook: BED_MASTER (capacity), BLOCK_ROTATION_PLAN (family and template), BED_PLANTING_PLAN (what is laid out where) and, for irrigation, IRRIGATION_MASTER and IRRIGATION_PROFILE. Crop groups are the Crop_Family of each laid-out bed.</div>
+    ${admNotice('bad',esc(inf.err))}${inf.irr&&inf.irr.ranch?`<div class="note">Irrigation: hydraulic status <b>${esc(inf.irr.ranch.hydraulicState||'unknown')}</b> · ET last entered ${esc(inf.irr.ranch.etLatest||'never')}${inf.irr.ranch.etDaysBehind>3?' (<b>'+inf.irr.ranch.etDaysBehind+' days old</b>)':''}.</div>`:''}${cards}
     <div class="note">Rotation changes made in the Rotation editor are saved to BLOCK_ROTATION_PLAN.</div>`);
 }
 
@@ -9797,6 +9825,7 @@ async function mockBackend(action, p){
     case 'get-next-activity-id': { let mx=0; demoCatalog.forEach(c=>{ const m=/^ACT_(\d+)$/.exec(c.id); if(m) mx=Math.max(mx,+m[1]); }); const f=n=>'ACT_'+String(n).padStart(3,'0'); return ok({lastActivityId:f(mx),nextActivityId:f(mx+1),source:'ACTIVITY_REFERENCE (demo)'}); }
     case 'create-activity': return ok({activityId:'ACT_'+String(demoCatalog.length+1).padStart(3,'0'),note:'Demo mode: nothing was written.'});
     case 'get-bed-flow-register': return ok({rows:[],count:0});
+    case 'get-season-irrigation-info': return ok({blocks:{},crops:{},ranch:{hydraulicState:'DESIGN_PENDING',etLatest:'',etDaysBehind:null,etEntries:0}});
     case 'record-bed-flow-test': return ok({approvalId:'BFA-DEMO',zoneId:'IRR-Z01',note:'Demo mode: nothing was written.'});
     case 'approve-bed-flow': return ok({approvalId:p.approvalId,bedId:'B1-01',verifiedBedGpm:0,superseded:[]});
     default: return bad('That action is not available.','UNKNOWN_ACTION');
