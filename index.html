@@ -938,6 +938,7 @@ function irrProfChip_(bedId){
 /* Full card for the bed / cohort panel. */
 function irrProfBox_(bedId){
   if(!IRRP.map){ irrProfLoad_(); return ''; }
+  if(IRRP.err&&!(IRRP.map&&Object.keys(IRRP.map).length)) return `<div class="note" style="margin:6px 12px;color:#a33;">\ud83d\udca7 Irrigation profile could not load: ${esc(IRRP.err)}. Reload the board; if it persists, redeploy the web app as a new version.</div>`;
   const p=irrProfOf_(bedId); if(!p||p.state==='NO_COHORT'||IRRP.setupNeeded) return '';
   const id=String(bedId||''), btn=`<button class="btn btn-outline" style="width:auto;margin:6px 0 0;padding:4px 12px" ${IRRP.refreshing?'disabled':''} onclick="irrProfRefresh(['${esc(id)}'])">${IRRP.refreshing?'Recalculating\u2026':'Recalculate'}</button>`;
   const head=`<b>\ud83d\udca7 Irrigation profile</b>`;
@@ -7071,7 +7072,7 @@ function bbPanelHTML(){
       ${d.err?`<div class="error">Full profile unavailable: ${esc(d.err)}. Showing what the board has.</div>`:''}
       ${actionsPanel(gateBed,bedSessions(id))}
       ${d.actErr?`<div class="error">${esc(d.actErr)}</div>`:''}
-      ${cohortCard}${pvBedBlock(id)}${profCard}`);
+      ${cohortCard}${irrProfBox_(id)}${pvBedBlock(id)}${profCard}`);
   }
   return head+`<div class="panelbody">${body}</div>`;
 }
