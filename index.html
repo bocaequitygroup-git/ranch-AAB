@@ -994,10 +994,14 @@ async function irrProfRefresh(ids,onlyStale){
  * Returns {} (nothing to acknowledge), {flowEstimateAcknowledged:true}, or null when the manager cancels (assign nothing). */
 async function irrEstimateAck_(beds){
   if(!IRRP.map) await irrProfLoad_(true);
-  const est=(beds||[]).map(irrProfOf_).filter(p=>p&&p.gpmSource==='ESTIMATED'&&p.budgetGal!=null);
-  if(!est.length) return {};
-  const gal=est.reduce((a,p)=>a+Number(p.budgetGal||0),0);
-  const ok=await irrAsk_(est.length+' of the '+beds.length+' selected bed'+(beds.length===1?'':'s')+' use an ESTIMATED flow (the zone\u2019s metered flow shared across its beds), not a measured one, so their runtimes are estimates ('+Math.round(gal).toLocaleString('en-US')+' gal in total).\n\nThe estimate is recorded as acknowledged by you. Assign anyway?');
+  const ids=(beds||[]).filter(id=>{ const p=irrProfOf_(id); return p&&p.gpmSource==='ESTIMATED'&&p.budgetGal!=null; });
+  if(!ids.length) return {};
+  const n=(beds||[]).length;
+  const body='<b>Multiple-bed irrigation assignment</b>'
+    +'<div class="qsub" style="margin:2px 0 10px;text-transform:none;letter-spacing:0;">'+ids.length+' of '+n+' selected bed'+(n===1?'':'s')+' use an estimated flow (a zone\u2019s metered flow shared across its beds), not a measured one. Review each bed below \u2014 its own water budget, flow basis, runtime and valve instruction. Each bed keeps its own water authorization; no zone or batch figure is used as any one bed\u2019s requirement.</div>'
+    +ids.map(irrAckBedRow_).join('')
+    +'<div class="note" style="margin-top:2px;">Acknowledging records that you reviewed each estimated bed above, by you. Assign anyway?</div>';
+  const ok=await irrAskHtml_(body);
   return ok?{flowEstimateAcknowledged:true}:null;
 }
 /* Overlapping loads are coalesced: while one is running, any further loadToday() call (a Refresh tap, or a write action
@@ -3698,6 +3702,12 @@ async function submitOneWorker(){ return withAssignLock_(submitOneWorker_); }
 async function submitOneWorker_(){
   const d=owD(); if(d.busy||!d.workerId||!d.activity||!d.beds.length) return;
   const ids=d.beds.slice(), out={created:[],skipped:[],failed:[],adv:[]};
+  let ackP={};
+  if(irrIsAct_(d.activity)){
+    /* Reviewed per bed, once, from each bed's OWN stored irrigation profile — before the request is built, not after the server
+       refuses it with a zone-level message. Cancelling here assigns nothing and leaves the modal untouched. */
+    ackP=await irrEstimateAck_(ids); if(ackP===null) return;
+  }
   /* This worker's open irrigation tasks, so a timed-out request can be checked against what the board shows afterwards. */
   const irrOpen_=()=>(state.sessions||[]).filter(s=>s.workerId===d.workerId&&irrIsAct_(s.activity)&&String(s.status||'').toUpperCase()!=='COMPLETED');
   const hadBeds=new Set(irrOpen_().map(s=>s.bedId)); let timedOut=false;
@@ -3706,7 +3716,7 @@ async function submitOneWorker_(){
     /* IRRIGATION: ONE batch call for every selected bed. The server builds one shared zone operation from the whole list, so the beds
        never collide with each other (IRRIGATION_ZONE_BUSY) and the flow is checked once for the true bed count. */
     try{
-      const r=await irrRuntimeCall_('start-sessions',{ bedIds:ids, assignments:[{ activity:d.activity, workerIds:[d.workerId] }], scheduledDate:d.date }, 180000);
+      const r=await irrRuntimeCall_('start-sessions',Object.assign({ bedIds:ids, assignments:[{ activity:d.activity, workerIds:[d.workerId] }], scheduledDate:d.date }, ackP), 180000);
       out.created=[...new Set((r.created||[]).map(c=>String((c&&c.bedId)||c)))];
       out.adv=out.adv.concat(advisoriesOf_(r));
       out.skipped=[...new Set((r.skipped||[]).map(s=>String((s&&s.bedId)||s)))];
@@ -6064,6 +6074,34 @@ function irrAsk_(message,needInput){
     o.querySelector('[data-no]').onclick=()=>end(null);
     if(i) i.focus();
   });
+}
+/* Like irrAsk_, but the body is a rich HTML confirmation (a per-bed review card) rather than one line of text. OK / Cancel only, no input.
+   Used for the flow-estimate acknowledgement so the manager reviews each bed's OWN figures, never a zone or batch total standing in for one. */
+function irrAskHtml_(bodyHtml){
+  return new Promise(done=>{
+    const o=document.createElement('div'); o.setAttribute('role','dialog'); o.setAttribute('aria-modal','true');
+    o.style.cssText='position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;';
+    o.innerHTML='<div style="background:#fff;color:#1f2a24;border-radius:14px;padding:20px;max-width:560px;width:100%;max-height:90%;overflow:auto;"><div data-m></div><div class="qbtns" style="margin-top:14px;"><button data-ok class="btn btn-primary">OK</button><button data-no class="btn btn-ghost">Cancel</button></div></div>';
+    o.querySelector('[data-m]').innerHTML=bodyHtml; document.body.appendChild(o);
+    const end=v=>{ o.remove(); done(v); };
+    o.querySelector('[data-ok]').onclick=()=>end(true);
+    o.querySelector('[data-no]').onclick=()=>end(null);
+  });
+}
+/* One bed's OWN row for the flow-estimate acknowledgement card: its own water budget, flow basis, runtime and valve instruction, read straight
+   from its stored irrigation profile (IrrigationBedProfile.gs via IRRP). Never a zone-level or batch-combined figure — each bed keeps its own
+   water budget, flow basis, runtime and valve instruction, and its own water authorization. */
+function irrAckBedRow_(bedId){
+  const p=irrProfOf_(bedId)||{}, n=x=>x==null?'\u2014':irrpN_(x);
+  const valve=irrZoneValveTxt_(p.zoneId)||'Individual bed valve';
+  return `<div style="padding:8px 10px;border:1px solid var(--line,#d8d8cc);border-left:4px solid #C77700;border-radius:8px;margin-bottom:8px;">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><b>${esc(bedId)}</b><span style="color:#7a4a00;font-weight:600;white-space:nowrap;">Estimated flow</span></div>
+    <div class="irp-grid" style="margin-top:4px;">
+      <div><small>Water budget</small><b>${n(p.budgetGal)} gal</b></div>
+      <div><small>Bed flow</small><b>Estimated \u00b7 ${n(p.gpm)} GPM</b></div>
+      <div><small>Authorized runtime</small><b>${n(p.runtimeMin)} min</b></div>
+      <div><small>Valve instruction</small><b>${esc(valve)}</b></div>
+    </div></div>`;
 }
 async function irrRuntimeCall_(action,payload,timeoutMs){
   let p=payload, res=null, err=null;
