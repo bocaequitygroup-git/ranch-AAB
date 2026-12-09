@@ -905,6 +905,79 @@ function irrReadyBox_(bedId){
   const col=s[0]==='READY'?'var(--ok,#2f7d4f)':s[0]==='AWAITING'?'var(--warn)':'var(--ink-soft)';
   return `<div class="note" style="margin:6px 0 0;font-weight:600;color:${col};"><span class="chip ${s[2]}">${esc(s[1])}</span> ${esc(s[3])}</div>`;
 }
+/* ==================== BED IRRIGATION PROFILE (ACT_031): pre-calculated water budget per bed ====================
+ * Read-only 'get-bed-irrigation-profiles' (managers). The server calculates each bed's gallons / runtime / GPM ONCE (planting verified, flow changed, nightly)
+ * and stores them on the bed; assignment reads them. This block only DISPLAYS them and asks for the estimated-flow acknowledgement up front.
+ * state: READY | BLOCKED (message says what is missing) | STALE (inputs changed or not for today) | NONE | NO_COHORT. A STALE bed is still assignable:
+ * the server then calculates it live, exactly as before. Nothing here changes a figure. */
+const IRRP={ at:0, map:null, busy:false, refreshing:false, err:'', setupNeeded:false, summary:null, today:'' };
+async function irrProfLoad_(force){
+  if(IRRP.busy||(!force&&IRRP.map&&Date.now()-IRRP.at<60000)) return;
+  IRRP.busy=true;
+  try{ const r=await apiCall('get-bed-irrigation-profiles',{},30000), m={}; Object.keys((r&&r.profiles)||{}).forEach(k=>{ m[k.toUpperCase()]=r.profiles[k]; });
+    IRRP.map=m; IRRP.setupNeeded=!!(r&&r.setupNeeded); IRRP.summary=(r&&r.summary)||null; IRRP.today=(r&&r.today)||''; IRRP.at=Date.now(); IRRP.err=''; }
+  catch(e){ IRRP.err=(e&&e.message)||'Could not load'; if(!IRRP.map) IRRP.map={}; IRRP.at=Date.now(); }
+  IRRP.busy=false;
+  try{ if(document.querySelector('.irr-bed,.ird-bed,.dp-stickers,.dp-hd')) render(); }catch(e){}
+}
+function irrProfOf_(bedId){ return IRRP.map?(IRRP.map[String(bedId||'').toUpperCase()]||null):null; }
+const irrpN_=v=>v==null?'\u2014':Number(v).toLocaleString('en-US');
+/* "1 in every 3 days \u00b7 Clear \u00b7 1.36 GPM est. \u00b7 Zone Z03" */
+function irrProfDetail_(p){ return [p.rule||'', (p.gpm!=null?irrpN_(p.gpm)+' GPM '+(p.gpmSource==='MEASURED'?'measured':'est.'):''), (p.zoneId?'Zone '+String(p.zoneId).replace('IRR-',''):'')].filter(Boolean).join(' \u00b7 '); }
+/* Compact badge for bed rows (irrigation calendar card, dispatch list). */
+function irrProfChip_(bedId){
+  if(!IRRP.map){ irrProfLoad_(); return ''; }
+  const p=irrProfOf_(bedId); if(!p||p.state==='NO_COHORT'||IRRP.setupNeeded) return '';
+  if(p.state==='READY'||(p.state==='STALE'&&p.budgetGal!=null)){
+    const stale=p.state==='STALE';
+    return `<span class="chip ${stale?'chip-warn':'chip-ok'}" title="${esc((stale?'OUTDATED (inputs changed or not calculated for today); the server recalculates this bed live when you assign. ':'')+irrProfDetail_(p))}">\ud83d\udca7 ${irrpN_(p.budgetGal)} gal \u00b7 ${irrpN_(p.runtimeMin)} min${p.gpmSource==='ESTIMATED'?' est.':''}${stale?' \u00b7 outdated':''}</span>`;
+  }
+  if(p.state==='BLOCKED') return `<span class="chip chip-warn" title="${esc(p.message||'The irrigation figures could not be calculated for this bed.')}">\ud83d\udca7 not calculated</span>`;
+  return `<span class="chip chip-neutral" title="Not calculated yet. Use Recalculate.">\ud83d\udca7 \u2014</span>`;
+}
+/* Full card for the bed / cohort panel. */
+function irrProfBox_(bedId){
+  if(!IRRP.map){ irrProfLoad_(); return ''; }
+  const p=irrProfOf_(bedId); if(!p||p.state==='NO_COHORT'||IRRP.setupNeeded) return '';
+  const id=String(bedId||''), btn=`<button class="btn btn-outline" style="width:auto;margin:6px 0 0;padding:4px 12px" ${IRRP.refreshing?'disabled':''} onclick="irrProfRefresh(['${esc(id)}'])">${IRRP.refreshing?'Recalculating\u2026':'Recalculate'}</button>`;
+  const head=`<b>\ud83d\udca7 Irrigation profile</b>`;
+  let body;
+  if(p.budgetGal!=null&&(p.state==='READY'||p.state==='STALE')){
+    body=`<div style="margin-top:4px;"><b>${irrpN_(p.budgetGal)} gal</b> \u00b7 <b>${irrpN_(p.runtimeMin)} min</b>${p.rule?` <span style="color:var(--ink-soft)">(${esc(p.rule)})</span>`:''}</div>
+      <div class="note" style="margin:2px 0 0;">${esc((p.gpm!=null?irrpN_(p.gpm)+' GPM '+(p.gpmSource==='MEASURED'?'measured':'estimated (zone flow shared across its beds)'):'')+(p.zoneId?' \u00b7 Zone '+String(p.zoneId).replace('IRR-',''):'')+(p.grossInches!=null?' \u00b7 '+irrpN_(p.grossInches)+' in applied':'')+(p.areaSqFt!=null?' \u00b7 '+irrpN_(p.areaSqFt)+' sq ft':'')+(p.calcFor?' \u00b7 for '+p.calcFor:''))}${p.estimated&&p.state==='READY'?' \u00b7 quantities not yet field-verified':''}</div>
+      ${p.state==='STALE'?'<div class="note" style="margin:2px 0 0;color:#7a4a00;font-weight:600;">Outdated: a crop, flow, ET or date input changed since this was calculated. Assignment recalculates this bed live. Recalculate to refresh it.</div>':''}`;
+  } else if(p.state==='BLOCKED'){
+    body=`<div class="note" style="margin:4px 0 0;color:#7a4a00;font-weight:600;">${esc(p.message||'Not calculated.')}</div>`;
+  } else {
+    body=`<div class="note" style="margin:4px 0 0;">Not calculated yet.</div>`;
+  }
+  return `<div style="margin:6px 12px;padding:8px 10px;border:1px solid var(--line,#d8d8cc);border-left:5px solid ${p.state==='READY'?'#2E7D32':p.state==='BLOCKED'?'#C77700':'#9a9a8a'};border-radius:8px;">${head}${body}${btn}</div>`;
+}
+/* Status line + "Recalculate all" for the irrigation screens. */
+function irrProfBar_(){
+  if(!IRRP.map){ irrProfLoad_(); return ''; }
+  if(IRRP.setupNeeded) return '<div class="note" style="color:#7a4a00;">Bed irrigation profiles are not set up yet. Run bedIrrigationProfileSetup once in Apps Script.</div>';
+  const s=IRRP.summary||{}, stale=(s.STALE||0)+(s.NONE||0);
+  return `<div class="note" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">\ud83d\udca7 Bed profiles: ${s.READY||0} ready${s.BLOCKED?' \u00b7 '+s.BLOCKED+' missing data':''}${stale?' \u00b7 <b>'+stale+' outdated</b>':''}<button class="btn btn-outline" style="width:auto;margin:0;padding:2px 10px" ${IRRP.refreshing?'disabled':''} onclick="irrProfRefresh()">${IRRP.refreshing?'Recalculating\u2026':'Recalculate all'}</button></div>`;
+}
+async function irrProfRefresh(ids){
+  if(IRRP.refreshing) return; IRRP.refreshing=true; try{ render(); }catch(e){}
+  try{ const r=await apiCall('refresh-bed-irrigation-profiles',(ids&&ids.length)?{bedIds:ids}:{},60000);
+    toast('Recalculated '+(r.written||0)+' bed profile'+((r.written||0)===1?'':'s')+'.'+(r.partial?' '+r.remaining+' left: press Recalculate all again.':''),r.partial?6000:undefined); }
+  catch(e){ toast((e&&e.message)||'Could not recalculate the profiles.',6000); }
+  IRRP.refreshing=false; await irrProfLoad_(true);
+}
+/* The estimated-flow acknowledgement, asked ONCE before the request. The server still refuses an unacknowledged estimate on a part-zone run, but the
+ * manager has already seen the estimate on every bed, so the request is no longer built, refused and rebuilt (the old error-then-retry doubled the work).
+ * Returns {} (nothing to acknowledge), {flowEstimateAcknowledged:true}, or null when the manager cancels (assign nothing). */
+async function irrEstimateAck_(beds){
+  if(!IRRP.map) await irrProfLoad_(true);
+  const est=(beds||[]).map(irrProfOf_).filter(p=>p&&p.gpmSource==='ESTIMATED'&&p.budgetGal!=null);
+  if(!est.length) return {};
+  const gal=est.reduce((a,p)=>a+Number(p.budgetGal||0),0);
+  const ok=await irrAsk_(est.length+' of the '+beds.length+' selected bed'+(beds.length===1?'':'s')+' use an ESTIMATED flow (the zone\u2019s metered flow shared across its beds), not a measured one, so their runtimes are estimates ('+Math.round(gal).toLocaleString('en-US')+' gal in total).\n\nThe estimate is recorded as acknowledged by you. Assign anyway?');
+  return ok?{flowEstimateAcknowledged:true}:null;
+}
 /* Overlapping loads are coalesced: while one is running, any further loadToday() call (a Refresh tap, or a write action
  * that wants fresh data afterwards) queues exactly ONE follow-up run and awaits it, so callers still get data read after
  * their change, but the server never has several of these heavy requests running at once. */
@@ -1909,6 +1982,7 @@ function panelHTML(){
   return `<div class="panelhead"><div><h2>${esc(b.id)}</h2><div class="meta">${b.cohortId?`${esc(b.blockId)} · ${esc(b.cropName)} · ${esc(b.cohortId)}`:`${esc(b.blockId)} · ${esc(String(b.locationType||'field').toLowerCase())} bed · ${b.proposals.length?'Proposed':bedPanelStatus(b)}`}</div></div><button onclick="closePanel()">✕</button></div>
   <div class="dp-stickers" style="display:flex;flex-wrap:wrap;gap:6px;padding:6px 12px;">${bedStickers(b,b.cohortId)}</div>
   ${bedCompare(b)}
+  ${irrProfBox_(b.id)}
   <div class="tabs">
     <button class="${ui.tab==='overview'?'active':''}" onclick="setTab('overview')">Overview</button>
     ${b.cohortId?`<button class="${ui.tab==='activity'?'active':''}" onclick="setTab('activity')">Activity</button>`:''}
@@ -5898,6 +5972,7 @@ const irr={view:'month',dayWorkers:[],data:null,busy:false,error:null,month:null
 const irrToday=()=>calToday();
 function irrRange(){ const [y,m]=irr.month.split('-').map(Number); return {from:`${irr.month}-01`,to:`${irr.month}-${String(new Date(Date.UTC(y,m,0)).getUTCDate()).padStart(2,'0')}`}; }
 async function irrLoad(force){
+  irrProfLoad_();
   if(!irr.month) irr.month=irrToday().slice(0,7);
   if(irr.busy||(!force&&irr.loaded===irr.month&&irr.data)) return;
   irr.busy=true; irr.error=null; const mo=irr.month; render();
@@ -6009,8 +6084,9 @@ async function irrAssign(i){
   const it=irrDayItems()[i]; if(!it||irr.sending) return; const s=irrSel(it), key=it.cohortId+'|'+it.date;
   if(!s.beds.length){ toast('Choose at least one bed.'); return; }
   if(!s.workers.length){ toast('Choose at least one worker.'); return; }
+  const ackP=await irrEstimateAck_(s.beds); if(ackP===null) return;   // estimated flow: asked once, before the request
   irr.sending=true; render();
-  try{ const r=await irrRuntimeCall_('assign-irrigation',Object.assign({cohortId:it.cohortId,date:it.date,bedIds:s.beds,workerIds:s.workers},irrZonePayload(key,s.beds)),60000);
+  try{ const r=await irrRuntimeCall_('assign-irrigation',Object.assign({cohortId:it.cohortId,date:it.date,bedIds:s.beds,workerIds:s.workers},ackP,irrZonePayload(key,s.beds)),60000);
     const hold=irrZoneTrack(key,s.beds,r);
     const irrMsg=(r.created?`Irrigation assigned: ${r.created} task${r.created===1?'':'s'}.`+(r.failed&&r.failed.length?` ${r.failed.length} failed.`:''):'Nothing was assigned'+(r.failed&&r.failed.length?` (${r.failed.length} failed).`:'.'))+(hold?' Some beds still need a zone override reason: add it on the card.':''), irrAdv=advisoryLines_(advisoriesOf_(r)), irrAuth=irrAuthLines_(r);
     if(irrAdv.length||irrAuth.length) assignDialog(r.created?('Irrigation assigned: '+r.created+' task'+(r.created===1?'':'s')):'Nothing was assigned',[irrMsg].concat(irrAuth),{ tone:r.created?'ok':'bad', advisories:irrAdv }); else toast(irrMsg,hold?6000:undefined);
@@ -6039,9 +6115,10 @@ async function irrAssignAll(){
   const jobs=its.map(it=>({it,beds:irrSel(it).beds})).filter(j=>j.beds.length); if(!jobs.length){ toast('No beds are ticked.'); return; }
   const nb=jobs.reduce((n,j)=>n+j.beds.length,0);
   if(!confirm('Assign irrigation on '+irr.day+' for '+jobs.length+' cohort'+(jobs.length===1?'':'s')+' ('+nb+' bed'+(nb===1?'':'s')+')?')) return;
+  const ackAll=await irrEstimateAck_(jobs.reduce((a,j)=>a.concat(j.beds),[])); if(ackAll===null) return;   // estimated flow: asked once for the whole batch
   irr.sending=true; render(); let made=0, bad=0, hold=0, advAll=[], authAll=[];
   for(const j of jobs){ const key=j.it.cohortId+'|'+j.it.date;
-    try{ const r=await irrRuntimeCall_('assign-irrigation',Object.assign({cohortId:j.it.cohortId,date:j.it.date,bedIds:j.beds,workerIds:irr.dayWorkers},irrZonePayload(key,j.beds)),60000); made+=r.created||0; bad+=(r.failed||[]).length; advAll=advAll.concat(advisoriesOf_(r)); authAll=authAll.concat(irrAuthLines_(r)); if(irrZoneTrack(key,j.beds,r)) hold++; }
+    try{ const r=await irrRuntimeCall_('assign-irrigation',Object.assign({cohortId:j.it.cohortId,date:j.it.date,bedIds:j.beds,workerIds:irr.dayWorkers},ackAll,irrZonePayload(key,j.beds)),60000); made+=r.created||0; bad+=(r.failed||[]).length; advAll=advAll.concat(advisoriesOf_(r)); authAll=authAll.concat(irrAuthLines_(r)); if(irrZoneTrack(key,j.beds,r)) hold++; }
     catch(e){ bad+=j.beds.length; if(irrZoneTrack(key,j.beds,null,e)) hold++; } }
   irr.sending=false; const allMsg='Irrigation assigned: '+made+' task'+(made===1?'':'s')+(bad?'. '+bad+' failed.':'.')+(hold?' '+hold+' cohort'+(hold===1?'':'s')+' need a zone override reason: add it on the card.':''), allAdv=advisoryLines_(advAll);
   if(allAdv.length||authAll.length) assignDialog('Irrigation assigned: '+made+' task'+(made===1?'':'s'),[allMsg].concat(authAll),{ tone:made?'ok':'bad', advisories:allAdv }); else toast(allMsg,hold?6000:undefined); await irrLoad(true);
@@ -6067,7 +6144,7 @@ function irrCardHTML(it,i){
   const st=irrWorst(it), c=IRR_ST[st], sel=irrSel(it), canAssign=irrItemOpen(it)&&it.beds.some(irrAssignable), workers=irr.workers||[];
   const fmt=n=>n==null?'—':Number(n).toLocaleString('en-US');
   const beds=it.beds.map(b=>{ const a=irrItemOpen(it)&&irrAssignable(b), x=IRR_ST[b.status];
-    return `<label class="irr-bed">${a?`<input type="checkbox" ${sel.beds.includes(b.bedId)?'checked':''} onchange="irrToggle(${i},'beds','${esc(b.bedId)}')">`:''}<b>${esc(b.bedId)}</b>${a?irrReadyChip_(b.bedId):''}${b.plan&&b.plan.displaced?bedStickers({plan:b.plan},''):''}${b.zoneId?`<span class="irr-z">${esc(b.zoneId.replace('IRR-',''))}${b.shiftWindow?' · shift '+esc(b.shiftWindow):''}</span>`:''}${(b.gallons!=null||b.minutes!=null)?`<span class="irr-z">${b.gallons!=null?fmt(b.gallons)+' gal':''}${b.gallons!=null&&b.minutes!=null?' · ':''}${b.minutes!=null?b.minutes+' min':''}</span>`:''}<span class="irr-st" style="--c:${x[1]}">${x[0]}${b.workerName?' · '+esc(b.workerName):''}</span></label>`; }).join('');
+    return `<label class="irr-bed">${a?`<input type="checkbox" ${sel.beds.includes(b.bedId)?'checked':''} onchange="irrToggle(${i},'beds','${esc(b.bedId)}')">`:''}<b>${esc(b.bedId)}</b>${a?irrReadyChip_(b.bedId):''}${a?irrProfChip_(b.bedId):''}${b.plan&&b.plan.displaced?bedStickers({plan:b.plan},''):''}${b.zoneId?`<span class="irr-z">${esc(b.zoneId.replace('IRR-',''))}${b.shiftWindow?' · shift '+esc(b.shiftWindow):''}</span>`:''}${(b.gallons!=null||b.minutes!=null)?`<span class="irr-z">${b.gallons!=null?fmt(b.gallons)+' gal':''}${b.gallons!=null&&b.minutes!=null?' · ':''}${b.minutes!=null?b.minutes+' min':''}</span>`:''}<span class="irr-st" style="--c:${x[1]}">${x[0]}${b.workerName?' · '+esc(b.workerName):''}</span></label>`; }).join('');
   const zk=it.cohortId+'|'+it.date;
   const ws=canAssign?`${irrZoneBtns_(i,it)}<div class="irr-w">${workers.length?workers.map(w=>`<label class="irr-chip"><input type="checkbox" ${sel.workers.includes(w.id)?'checked':''} onchange="irrToggle(${i},'workers','${esc(w.id)}')">${esc(w.name||w.id)}</label>`).join(''):'<span class="note">Loading workers…</span>'}</div>
      <button class="btn" style="width:auto;margin:8px 0 0" ${irr.sending?'disabled':''} onclick="irrAssign(${i})">${irr.sending?'Assigning…':'Assign irrigation'}</button>`:'';
@@ -6083,7 +6160,7 @@ function irrCardHTML(it,i){
 function irrAuthLines_(r){
   const out=[], n=v=>v==null?'—':Number(v).toLocaleString('en-US');
   ((r&&r.authorization)||[]).forEach(a=>{
-    out.push(`${a.bedId}: Zone valve runs ${n(a.minutes)} min (shared)${(a.ownMinutes!=null)?' · This bed\'s budget: '+n(a.ownMinutes)+' min'+(a.budgetGallons!=null?' · '+n(a.budgetGallons)+' gal':''):''}${(a.flags&&a.flags.length)?' · '+a.flags.join(', '):''}${a.gallons!=null?' · '+n(a.gallons)+' gal':''} (${a.basis==='SYSTEM_CALCULATED'?'calculated':a.basis==='BED_CALCULATED'?'calculated for this bed':a.basis==='MANAGER_DURATION'?'manager duration':(a.basis||'authorized')}${(a.flags&&a.flags.length)?'; '+a.flags.join(', '):''})`);
+    out.push(`${a.bedId}: Zone valve runs ${n(a.minutes)} min (shared)${(a.ownMinutes!=null)?' · This bed\'s budget: '+n(a.ownMinutes)+' min'+(a.budgetGallons!=null?' · '+n(a.budgetGallons)+' gal':''):''}${(a.flags&&a.flags.length)?' · '+a.flags.join(', '):''}${a.gallons!=null?' · '+n(a.gallons)+' gal':''} (${a.basis==='SYSTEM_CALCULATED'?'calculated':a.basis==='BED_PROFILE'?'from the bed irrigation profile':a.basis==='BED_CALCULATED'?'calculated for this bed':a.basis==='MANAGER_DURATION'?'manager duration':(a.basis||'authorized')}${(a.flags&&a.flags.length)?'; '+a.flags.join(', '):''})`);
   });
   ((r&&r.failed)||[]).forEach(f=>{
     const d=typeof f.detail==='string'?f.detail:((f.detail&&(f.detail.message||f.detail.errorCode))||'');
@@ -6327,7 +6404,7 @@ function bfRender_(){
  * same-zone conflict is refused with SCHEDULE_CONFLICT_APPROVAL_REQUIRED (details.problems[].detail, details.recommendedNextStart). The start is
  * never moved without the manager's click: Approve re-sends with alternativeSlotApproved:true + approvedStartTime. Zones come from the PLANNED zone. */
 const ird={step:1,sel:{},date:'',start:'',worker:'',ack:false,zoneMin:{},prev:null,busy:false,err:'',needRt:'',conf:null,loaded:false,busyAsk:false,busyReason:'',busyMode:'',hydReason:''};   /* busyAsk: the server refused a bed because its zone is in use; busyReason: the manager's written reason (Stage 1) */
-async function irdLoad(){ if(ird.loading||(ird.loaded&&IRRR.map)) return; ird.loading=true; try{ await irrReadyLoad_(true); }finally{ ird.loading=false; } ird.loaded=!!IRRR.map; render(); }
+async function irdLoad(){ irrProfLoad_(); if(ird.loading||(ird.loaded&&IRRR.map)) return; ird.loading=true; try{ await irrReadyLoad_(true); }finally{ ird.loading=false; } ird.loaded=!!IRRR.map; render(); }
 function irdBeds_(){ return IRRR.map?Object.values(IRRR.map).filter(b=>/^Block [1-4]$/.test(String(b.blockId||''))).sort((a,b)=>bbBedCmp(a.bedId,b.bedId)):null; }
 function irdOk_(b){ if(!b.zoneVerified) return {ok:false,why:b.reason||'No irrigation zone on file'}; if(b.bedStatus!=='GROWING') return {ok:false,why:'Not growing ('+(b.bedStatus||'no status').toLowerCase()+')'}; return {ok:true}; }
 function irdCuring_(b){ const c=(typeof CROP_MASTER!=='undefined'?CROP_MASTER:[]).find(x=>x.id===b.cropId); return !!(c&&(c.irrDetail||[]).some(d=>d.lockout==='CURING')); }
@@ -6408,10 +6485,10 @@ function irdStep1_(){
     +'<select aria-label="Select a crop" onchange="irdPick(\'crop\',this.value);this.value=\'\'"><option value="">Crop\u2026</option>'+crops.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join('')+'</select><button class="btn btn-outline" onclick="irdClear()">Clear</button></div>';
   const blocks=['Block 1','Block 2','Block 3','Block 4'].map(bl=>{ const rows=beds.filter(b=>b.blockId===bl); if(!rows.length) return '';
     return '<div class="ird-blk"><h4>'+bl+'</h4>'+rows.map(b=>{ const s=irdOk_(b), on=!!ird.sel[b.bedId], cur=s.ok&&irdCuring_(b);
-      return '<label class="ird-bed'+(s.ok?'':' off')+(on?' on':'')+'"><input type="checkbox" '+(on?'checked ':'')+(s.ok?'':'disabled ')+'onchange="irdToggle(\''+esc(b.bedId)+'\')"><b>'+esc(b.bedId)+'</b><span>'+esc(b.cropId||'\u2014')+(b.cohortId?' \u00b7 '+esc(b.cohortId):'')+'</span><span class="chip chip-neutral">'+esc(String(b.zoneId||'no zone').replace('IRR-',''))+'</span>'
+      return '<label class="ird-bed'+(s.ok?'':' off')+(on?' on':'')+'"><input type="checkbox" '+(on?'checked ':'')+(s.ok?'':'disabled ')+'onchange="irdToggle(\''+esc(b.bedId)+'\')"><b>'+esc(b.bedId)+'</b><span>'+esc(b.cropId||'\u2014')+(b.cohortId?' \u00b7 '+esc(b.cohortId):'')+'</span><span class="chip chip-neutral">'+esc(String(b.zoneId||'no zone').replace('IRR-',''))+'</span>'+(s.ok?irrProfChip_(b.bedId):'')
         +(s.ok?(cur?'<span class="chip chip-warn" title="This crop has a curing lockout near harvest. The server checks the dates and refuses if the bed is locked.">Curing lockout applies near harvest</span>':''):'<span class="chip chip-warn">Locked: '+esc(s.why)+'</span>')+'</label>'; }).join('')+'</div>'; }).join('');
   const sel=Object.keys(ird.sel).length, zs=Object.keys(irdSelZones_()).length;
-  return bar+blocks+'<div class="ird-foot"><span>'+sel+' bed'+(sel===1?'':'s')+' selected'+(sel?' \u00b7 '+zs+' zone'+(zs===1?'':'s'):'')+'</span><button class="btn" style="width:auto;margin:0" '+(!sel||ird.busy?'disabled':'')+' onclick="irdPreview()">'+(ird.busy?'Checking\u2026':'Review zone grouping')+'</button></div>'+(ird.err?'<div class="note" style="color:var(--danger);font-weight:600;">'+esc(ird.err)+'</div>':'');
+  return irrProfBar_()+bar+blocks+'<div class="ird-foot"><span>'+sel+' bed'+(sel===1?'':'s')+' selected'+(sel?' \u00b7 '+zs+' zone'+(zs===1?'':'s'):'')+'</span><button class="btn" style="width:auto;margin:0" '+(!sel||ird.busy?'disabled':'')+' onclick="irdPreview()">'+(ird.busy?'Checking\u2026':'Review zone grouping')+'</button></div>'+(ird.err?'<div class="note" style="color:var(--danger);font-weight:600;">'+esc(ird.err)+'</div>':'');
 }
 function irdZoneCard_(z){
   const flowBad=z.gpm==null, auto=z.cutoffAuthority&&z.cutoffAuthority!=='TIME_BASED_FALLBACK';
@@ -6964,7 +7041,7 @@ function bbPanelHTML(){
     const lastRows=kv('Last action',pick('Last_Action'))+(P.Last_Action_Date?kv('Last action date',when(P.Last_Action_Date)):'');
     const synced=state.lastSync?'Updated '+state.lastSync.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'';
     const sync=`<div class="syncrow"><span>${esc(synced)}</span><button ${ui.loading||bb.busy?'disabled':''} onclick="bbRefreshAll()">${ui.loading||bb.busy?'Loading\u2026':'Refresh'}</button></div>`;
-    const hd=`<div class="dp-hd"><div><b>Bed ${esc(id)}</b><div class="loc">${esc(blockLabel)}${locType?' \u00b7 '+esc(locType)+' bed':''}</div></div><span class="chip" style="background:${sty.fill};color:${sty.tc};">${esc(short)}</span></div><div class="dp-stickers" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">${bedStickers(b,cohort)}</div>${bedCompare(b)}`;
+    const hd=`<div class="dp-hd"><div><b>Bed ${esc(id)}</b><div class="loc">${esc(blockLabel)}${locType?' \u00b7 '+esc(locType)+' bed':''}</div></div><span class="chip" style="background:${sty.fill};color:${sty.tc};">${esc(short)}</span></div><div class="dp-stickers" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">${bedStickers(b,cohort)}</div>${bedCompare(b)}${irrProfBox_(id)}`;
     let cohortCard;
     if(cohort){
       const cs=(b&&b.cohortStatus)||'';
@@ -9825,6 +9902,8 @@ async function mockBackend(action, p){
     case 'get-next-activity-id': { let mx=0; demoCatalog.forEach(c=>{ const m=/^ACT_(\d+)$/.exec(c.id); if(m) mx=Math.max(mx,+m[1]); }); const f=n=>'ACT_'+String(n).padStart(3,'0'); return ok({lastActivityId:f(mx),nextActivityId:f(mx+1),source:'ACTIVITY_REFERENCE (demo)'}); }
     case 'create-activity': return ok({activityId:'ACT_'+String(demoCatalog.length+1).padStart(3,'0'),note:'Demo mode: nothing was written.'});
     case 'get-bed-flow-register': return ok({rows:[],count:0});
+    case 'get-bed-irrigation-profiles': return ok({profiles:{},summary:{READY:0,BLOCKED:0,STALE:0,NONE:0,NO_COHORT:0},today:'',setupNeeded:false});
+    case 'refresh-bed-irrigation-profiles': return ok({ok:true,written:0,requested:0,partial:false,remaining:0,counts:{}});
     case 'get-season-irrigation-info': return ok({blocks:{},crops:{},ranch:{hydraulicState:'DESIGN_PENDING',etLatest:'',etDaysBehind:null,etEntries:0}});
     case 'record-bed-flow-test': return ok({approvalId:'BFA-DEMO',zoneId:'IRR-Z01',note:'Demo mode: nothing was written.'});
     case 'approve-bed-flow': return ok({approvalId:p.approvalId,bedId:'B1-01',verifiedBedGpm:0,superseded:[]});
