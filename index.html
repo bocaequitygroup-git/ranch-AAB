@@ -688,6 +688,50 @@ button.vp-busy-btn:disabled{opacity:.82;}
 .irr-board .primary-button{background:var(--primary);color:#fff;border:none;border-radius:9px;padding:11px 24px;font-weight:600;cursor:pointer;}
 .irr-board .primary-button:hover{background:var(--primary-hover);}
 @media (max-width:700px){.irr-board .kpi-grid{grid-template-columns:1fr 1fr;}.irr-board .filter-toolbar{flex-direction:column;}.irr-board .season-card{flex-direction:column;}.irr-board .modal-footer{flex-direction:column;align-items:stretch;}}
+.irr-board .irr-drawer{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(1040px,96vw);max-height:92vh;overflow:auto;background:var(--surface);color:var(--text);border-radius:20px;box-shadow:0 0 0 100vmax rgba(10,25,19,.45),0 24px 70px rgba(0,0,0,.3);padding:0;z-index:60;display:flex;flex-direction:column;}
+.irr-drawer .dv-head{display:flex;align-items:center;gap:16px;padding:22px 24px 14px;}
+.irr-drawer .dv-head h2{margin:0;font-size:22px;font-weight:700;}
+.irr-drawer .dv-head p{margin:4px 0 0;color:var(--muted);font-size:13px;}
+.irr-drawer .dv-ico{width:52px;height:52px;border-radius:50%;background:var(--primary-light);display:grid;place-items:center;font-size:24px;flex:0 0 52px;}
+.irr-drawer .dv-close{margin-left:auto;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:999px;padding:9px 16px;font-weight:600;cursor:pointer;}
+.irr-drawer .dv-tabs{display:flex;gap:6px;padding:0 24px;border-bottom:1px solid var(--border);overflow-x:auto;}
+.irr-drawer .dv-tabs button{border:0;background:transparent;color:var(--muted);padding:12px 16px;font-weight:600;font-size:14px;cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-1px;}
+.irr-drawer .dv-tabs button.on{color:var(--primary);border-bottom-color:var(--primary);}
+.irr-drawer .dv-strip{margin:18px 24px 0;padding:16px 18px;border-radius:14px;background:var(--tint);border:1px solid var(--border);display:flex;flex-wrap:wrap;gap:18px 26px;align-items:center;}
+.irr-drawer .dv-stat{display:flex;flex-direction:column;gap:4px;min-width:120px;}
+.irr-drawer .dv-stat b{font-size:15px;}
+.irr-drawer .dv-k{color:var(--muted);font-size:12px;}
+.irr-drawer .dv-sub{color:var(--muted);font-size:12px;}
+.irr-drawer .dv-body{padding:18px 24px;display:flex;flex-direction:column;gap:14px;}
+.irr-drawer .dv-grid1,.irr-drawer .dv-grid2,.irr-drawer .dv-grid3{display:grid;gap:14px;}
+.irr-drawer .dv-grid1{grid-template-columns:1fr;}
+.irr-drawer .dv-grid2{grid-template-columns:1fr 1fr;}
+.irr-drawer .dv-grid3{grid-template-columns:1fr 1fr 1fr;}
+.irr-drawer .dv-card{border:1px solid var(--border);border-radius:14px;padding:16px 18px;background:var(--surface);min-width:0;}
+.irr-drawer .dv-card h3{margin:0 0 10px;font-size:15px;font-weight:700;color:var(--text);}
+.irr-drawer .dv-card-top{display:flex;justify-content:space-between;align-items:center;gap:10px;}
+.irr-drawer .dv-card-top h3{margin:0 0 10px;}
+.irr-drawer .dv-card .irr-sec{display:none;}
+.irr-drawer .dv-card .sub{color:var(--muted);font-size:13px;margin:6px 0;}
+.irr-drawer .dv-amber{background:color-mix(in srgb,#E5A323 9%,var(--surface));border-color:color-mix(in srgb,#E5A323 35%,var(--border));}
+.irr-drawer .dv-green{background:color-mix(in srgb,var(--success,#16A36A) 9%,var(--surface));border-color:color-mix(in srgb,#16A36A 35%,var(--border));}
+.irr-drawer .dv-issues{list-style:none;margin:0;padding:0;display:grid;gap:8px;}
+.irr-drawer .dv-iss{font-size:14px;color:var(--text);}
+.irr-drawer .dv-iss-none{color:var(--muted);font-size:13px;}
+.irr-drawer .dv-note-line{margin-top:10px;color:var(--muted);font-size:12.5px;}
+.irr-drawer .dv-dispatch{margin-top:12px;padding-top:12px;border-top:1px solid var(--border);}
+.irr-drawer .dv-dispatch select{min-height:40px;border:1px solid var(--border);border-radius:9px;padding:0 10px;background:var(--surface);color:var(--text);margin-right:8px;}
+.irr-drawer .irr-cmp{width:100%;border-collapse:collapse;font-size:13px;}
+.irr-drawer .irr-cmp th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);padding:8px 6px;border-bottom:1px solid var(--border);background:var(--head);}
+.irr-drawer .irr-cmp td{padding:9px 6px;border-bottom:1px solid var(--border);vertical-align:top;color:var(--text);}
+.irr-drawer .irr-cmp td:first-child{color:var(--muted);width:42%;}
+.irr-drawer .dv-note{width:100%;min-height:76px;border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--surface);color:var(--text);font:inherit;font-size:13px;resize:vertical;}
+.irr-drawer .dv-foot{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin:0 24px 22px;padding:14px 16px;border-radius:12px;background:var(--primary-light);}
+.irr-drawer .dv-info{font-size:13px;color:var(--text);flex:1;min-width:220px;}
+.irr-drawer .dv-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+.irr-drawer .dv-big{padding:12px 22px;font-size:15px;}
+.irr-drawer .irr-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+@media (max-width:900px){.irr-drawer .dv-grid2,.irr-drawer .dv-grid3{grid-template-columns:1fr;}}
 .irr-sec{font-weight:700;margin-top:12px;}
 .irr-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
 .irr-acts button{min-height:40px;}
@@ -8643,7 +8687,7 @@ async function ir2SuppApprove_(sid){
   }
   ir2Redraw_();
 }
-function irrOpen_(id){ IR2.open=id; ir2Redraw_(); ir2LoadTarget_(id); ir2LoadRequests_(id); }
+function irrOpen_(id){ IR2.open=id; IR2.dtab='overview'; ir2Redraw_(); ir2LoadTarget_(id); ir2LoadRequests_(id); }
 function irrClose_(){ IR2.open=''; ir2Redraw_(); }
 function irrNote_(id,v){ IR2.note[id]=v; }
 /* Check one run through review-activity (CHECKED class). Verify goes through the irrigation-only route verify-irrigation-run, so the shared
@@ -8792,35 +8836,50 @@ function ir2TableHtml_(){
 function ir2Paint_(){ const el=document.getElementById('irr-table'); if(el) el.innerHTML=ir2TableHtml_(); }
 function ir2DrawerHtml_(id){
   const d=IR2_D.find(x=>x.r.Activity_Log_ID===id); if(!d) return '';
-  const r=d.r, busy=IR2.busy, lid=esc(r.Activity_Log_ID||'');
+  const r=d.r, w=d.w, busy=IR2.busy, lid=esc(r.Activity_Log_ID||''), tab=IR2.dtab||'overview';
   const canCheck=d.status==='UNREVIEWED', canVerify=d.status!=='VERIFIED';
-  const row=(k,v)=>`<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`;
-  const facts=`<table>${row('Zone',d.zone||'not on file')}${row('Cohort',r.Cohort_ID||'—')}${row('Crop',r.Crop_Name||r.Crop_ID||'—')}${row('Worker',r.Worker_Name||r.Worker_ID||'—')}${row('Started',ir2When(r.Start_Time))}${row('Ended',ir2When(r.End_Time))}${row('Gallons applied',d.gal!=null?ir2N(d.gal,1)+' gal':'—')}${row('Recorded minutes',d.act.min!=null?d.act.min+' min'+(d.act.basis==='end-start'?' (End − Start; no stored duration)':' (stored; not pause-adjusted)'):'—')}${row('Review',IR2_STATUS_LABEL[d.status])}${r.Checked_Date?row('Checked by',(r.Checked_By||'')+' · '+ir2When(r.Checked_Date)):''}${r.Verified_Date?row('Verified by',(r.Verified_By||'')+' · '+ir2When(r.Verified_Date)):''}</table>`;
-  const issues=d.issues.length?d.issues.map(x=>`<div class="sub">⚑ ${esc(x.text)}</div>`).join(''):'<div class="sub">No open issues or outliers on this run.</div>';
-  const cleared=d.cleared?`<div class="sub irr-sec">Outlier flag cleared</div><div class="sub">${esc((r.Outlier_Cleared_By||'')+' · '+ir2When(r.Outlier_Cleared_Date))}: ${esc(r.Outlier_Cleared_Note||'')}</div>`:'';
-  const history=r.Manager_Note?`<div class="sub irr-sec">Manager notes on file</div><div class="sub">${esc(r.Manager_Note)}</div>`:'';
-  const workers=(state.workers||[]).map(w=>`<option value="${esc(w.workerId)}">${esc(w.name||w.workerId)}</option>`).join('');
-  const dispatch=(d.issues.length&&zoneCheckAct_()&&workers)?`<div class="sub irr-sec">Zone check (ACT_013) for ${esc(r.Bed_ID||'this bed')}</div>
-      <div class="irr-acts"><select id="irr-dsp-${lid}" aria-label="Worker for the zone check" style="min-height:40px;"><option value="">Choose a worker…</option>${workers}</select>
-      <button class="btn btn-outline" ${busy?'disabled':''} onclick="irrDispatch_('${esc(r.Bed_ID||'')}','${lid}')">Dispatch ACT_013</button></div>`:'';
-  return `<aside class="irr-drawer" role="dialog" aria-label="Irrigation run detail">
-    <div class="irr-hd"><h2>${esc(r.Bed_ID||'')}</h2><button onclick="irrClose_()">Close</button></div>
-    ${facts}
-    ${ir2CompareHtml_(d)}
-    <div class="sub irr-sec">Issues &amp; outliers</div>${issues}
-    ${cleared}
-    ${ir2WaterHtml_(d)}${ir2InspHtml_(d)}${ir2GalHtml_(d)}${ir2RequestHtml_(r.Session_ID)}
-    <div class="sub irr-sec">Worker notes</div><div class="sub">${r.Notes?esc(r.Notes):'No notes from the worker.'}</div>
-    ${history}
-    <div class="sub irr-sec">Manager note</div>
-    <textarea style="width:100%;min-height:64px;" placeholder="Note for this run. Saved when you verify, mark checked, or clear an outlier flag." oninput="irrNote_('${lid}',this.value)">${esc(IR2.note[r.Activity_Log_ID]||'')}</textarea>
-    <div class="irr-acts">
-      ${canVerify?`<button class="btn" ${busy?'disabled':''} onclick="irrReview_('${lid}','VERIFY')">Verify run</button>`:''}
-      ${canCheck?`<button class="btn btn-outline" ${busy?'disabled':''} onclick="irrReview_('${lid}','CHECK')">Mark checked</button>`:''}
-      ${d.outlierOpen?`<button class="btn btn-outline" ${busy?'disabled':''} onclick="irrClearOutlier_('${lid}')">Clear outlier flag</button>`:''}
-    </div>
-    ${dispatch}
-  </aside>`;
+  const pill=(cls,t)=>`<span class="pill pill-${cls}">${esc(t)}</span>`;
+  // Header
+  const head=`<header class="dv-head"><div class="dv-ico" aria-hidden="true">💧</div><div><h2>Irrigation Run – ${esc(r.Bed_ID||'')}</h2><p>Zone: ${esc(d.zone||'not on file')} · Cohort: ${esc(r.Cohort_ID||'—')} · Crop: ${esc(r.Crop_Name||r.Crop_ID||'—')}</p></div><button class="dv-close" onclick="irrClose_()">✕ Close</button></header>`;
+  // Review status and summary strip (same values the table shows)
+  const st={UNREVIEWED:['warning','Unreviewed'],CHECKED:['neutral','Checked'],VERIFIED:['success','Verified']}[d.status]||['neutral',d.status];
+  const byName=(d.status==='VERIFIED'?r.Verified_By:r.Checked_By)||'';
+  const byDate=(d.status==='VERIFIED'?r.Verified_Date:r.Checked_Date)||'';
+  const strip=`<section class="dv-strip"><div class="dv-stat">${pill(st[0],st[1])}<div class="dv-sub">${byName?'by '+esc(byName)+' · '+esc(ir2When(byDate)):'Not yet reviewed'}</div></div>`
+    +`<div class="dv-stat"><span class="dv-k">Started</span><b>${esc(ir2When(r.Start_Time))}</b></div>`
+    +`<div class="dv-stat"><span class="dv-k">Ended</span><b>${esc(ir2When(r.End_Time))}</b></div>`
+    +`<div class="dv-stat"><span class="dv-k">Gallons applied</span><b>${d.gal!=null?esc(ir2N(d.gal,1))+' gal':'—'}</b></div>`
+    +`<div class="dv-stat"><span class="dv-k">Recorded minutes</span><b>${d.act.min!=null?esc(d.act.min)+' min':'—'}</b><span class="dv-sub">stored; not pause-adjusted</span></div></section>`;
+  // Tabs
+  const tabs=[['overview','Overview'],['water','Water timer'],['checks','Checks'],['notes','Notes']];
+  const tabBar=`<nav class="dv-tabs" role="tablist">${tabs.map(([k,l])=>`<button type="button" role="tab" aria-selected="${tab===k}" class="${tab===k?'on':''}" onclick="IR2.dtab='${k}';ir2Redraw_()">${l}</button>`).join('')}</nav>`;
+  // Shared sections
+  const inspHas=w.isIrr&&(w.findings.length||w.inspNotes);
+  const inspOk=inspHas&&w.findings.some(f=>/Far end reached: YES/i.test(f))&&!w.findings.some(f=>/Leaks: YES|Blockages: YES|Far end reached: NO|Distribution: (POOR|UNEVEN)/i.test(f));
+  const inspPill=!w.isIrr?'':(!inspHas?pill('neutral','Not recorded'):(inspOk?pill('success','Passed'):pill('warning','Attention')));
+  const issues=d.issues.length?d.issues.map(x=>`<li class="dv-iss">⚑ ${esc(x.text)}</li>`).join(''):'<li class="dv-iss-none">No open issues or outliers on this run.</li>';
+  const cleared=d.cleared?`<div class="dv-note-line">Outlier flag cleared by ${esc((r.Outlier_Cleared_By||'')+' · '+ir2When(r.Outlier_Cleared_Date))}: ${esc(r.Outlier_Cleared_Note||'')}</div>`:'';
+  const workers=(state.workers||[]).map(x=>`<option value="${esc(x.workerId)}">${esc(x.name||x.workerId)}</option>`).join('');
+  const dispatch=(d.issues.length&&zoneCheckAct_()&&workers)?`<div class="dv-dispatch"><div class="dv-sub">Zone check (ACT_013) for ${esc(r.Bed_ID||'this bed')}</div><div class="irr-acts"><select id="irr-dsp-${lid}" aria-label="Worker for the zone check"><option value="">Choose a worker…</option>${workers}</select><button class="btn-inspect" ${busy?'disabled':''} onclick="irrDispatch_('${esc(r.Bed_ID||'')}','${lid}')">Dispatch ACT_013</button></div></div>`:'';
+  const issuesCard=`<section class="dv-card dv-amber"><h3>Issues &amp; outliers</h3><ul class="dv-issues">${issues}</ul>${cleared}${dispatch}</section>`;
+  const compareCard=`<section class="dv-card"><h3>Target vs actual</h3>${ir2CompareHtml_(d)}</section>`;
+  const inspCard=`<section class="dv-card${inspOk?' dv-green':''}"><div class="dv-card-top"><h3>Post-irrigation check</h3>${inspPill}</div>${ir2InspHtml_(d)}</section>`;
+  const waterCard=`<section class="dv-card"><h3>Water timer</h3>${ir2WaterHtml_(d)}</section>`;
+  const galCard=`<section class="dv-card"><h3>Gallons</h3>${ir2GalHtml_(d)}</section>`;
+  const reqCard=`<section class="dv-card"><h3>Additional water request</h3>${ir2RequestHtml_(r.Session_ID)||'<div class="dv-sub">No open request for this run.</div>'}</section>`;
+  const workerCard=`<section class="dv-card"><h3>Worker</h3><table class="irr-cmp"><tbody><tr><td>Worker</td><td>${esc(r.Worker_Name||r.Worker_ID||'—')}</td></tr><tr><td>Worker notes</td><td>${r.Notes?esc(r.Notes):'No notes from the worker.'}</td></tr></tbody></table></section>`;
+  const history=r.Manager_Note?`<div class="dv-note-line"><b>Manager notes on file:</b> ${esc(r.Manager_Note)}</div>`:'';
+  const noteCard=`<section class="dv-card"><h3>Manager note</h3><textarea class="dv-note" placeholder="Note for this run. Saved when you verify, mark checked, or clear an outlier flag." oninput="irrNote_('${lid}',this.value)">${esc(IR2.note[r.Activity_Log_ID]||'')}</textarea>${history}</section>`;
+  // Tab content: Overview shows everything; other tabs show their part
+  const body={
+    overview:`<div class="dv-grid2">${compareCard}${issuesCard}</div><div class="dv-grid2">${inspCard}${waterCard}</div><div class="dv-grid3">${galCard}${reqCard}${workerCard}</div><div class="dv-grid1">${noteCard}</div>`,
+    water:`<div class="dv-grid2">${waterCard}${galCard}</div>`,
+    checks:`<div class="dv-grid2">${inspCard}${issuesCard}</div><div class="dv-grid1">${reqCard}</div>`,
+    notes:`<div class="dv-grid2">${workerCard}${noteCard}</div>`
+  }[tab]||'';
+  // Footer: the action and what verifying means
+  const foot=`<footer class="dv-foot"><div class="dv-info">✓ Verifying confirms the work record is acceptable. It does not mean the planned amount was used.</div><div class="dv-actions">${canCheck?`<button class="btn-inspect" ${busy?'disabled':''} onclick="irrReview_('${lid}','CHECK')">Mark checked</button>`:''}${d.outlierOpen?`<button class="btn-inspect" ${busy?'disabled':''} onclick="irrClearOutlier_('${lid}')">Clear outlier flag</button>`:''}${canVerify?`<button class="btn-verify dv-big" ${busy?'disabled':''} onclick="irrReview_('${lid}','VERIFY')">Verify run</button>`:''}</div></footer>`;
+  return `<aside class="irr-drawer" role="dialog" aria-label="Irrigation run detail">${head}${strip}${tabBar}<div class="dv-body">${body}</div>${foot}</aside>`;
 }
 function irrReviewModal(){
   const sl=(IR2.budget&&IR2.budget.seasonId)?`Season ${IR2.budget.seasonId}${IR2.budget.version?' · '+IR2.budget.version:''}`:'Last 60 days';
