@@ -737,6 +737,30 @@ button.vp-busy-btn:disabled{opacity:.82;}
 .ir-detail-pane{position:fixed;top:0;right:0;bottom:0;width:min(58vw,1200px);min-width:420px;overflow:auto;background:var(--surface);box-shadow:-18px 0 50px rgba(0,0,0,.25);z-index:70;}
 .irr-board .irr-drawer{position:static;transform:none;width:100%;max-height:none;overflow:visible;border-radius:0;box-shadow:none;}
 @media (max-width:1000px){.irr-split .sheet.irr-board{width:96vw;max-width:96vw;}.ir-detail-pane{width:100vw;min-width:0;}}
+.sheet.irr-board{height:94vh;max-height:94vh;display:flex;flex-direction:column;overflow:hidden;padding:18px 20px;}
+.irr-board .modal-header{padding-bottom:12px;flex:0 0 auto;}
+.irr-board .modal-header h2{font-size:19px;}
+.irr-board .modal-header p{margin-top:2px;font-size:12.5px;}
+.irr-board .header-icon{width:40px;height:40px;flex-basis:40px;font-size:20px;}
+.irr-board .btn-reload{min-height:34px;}
+.irr-board .close-icon{width:34px;height:34px;}
+.irr-board .season-card{margin-top:12px;padding:12px 16px;flex:0 0 auto;}
+.irr-board .season-card h3{margin:0 0 4px;font-size:15px;}
+.irr-board .season-card p{margin:3px 0;font-size:12.5px;}
+.irr-board .kpi-grid{margin:12px 0;gap:12px;flex:0 0 auto;}
+.irr-board .kpi-card{padding:9px 14px;}
+.irr-board .kpi-card span{font-size:11.5px;}
+.irr-board .kpi-card strong{font-size:22px;margin-top:2px;}
+.irr-board .filter-toolbar{margin-bottom:10px;flex:0 0 auto;}
+.irr-board .filter-toolbar select,.irr-board .filter-toolbar input{min-height:36px;}
+.irr-board .table-container{flex:1 1 auto;min-height:0;overflow:auto;}
+.irr-board .irrigation-table th{padding:8px 10px;font-size:11.5px;}
+.irr-board .irrigation-table td{padding:7px 10px;font-size:12.5px;}
+.irr-board .pill{padding:3px 9px;font-size:11.5px;}
+.irr-board .st-wrap{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;}
+.irr-board .st-wrap .muted{margin-top:0;width:100%;}
+.irr-board .btn-verify,.irr-board .btn-inspect{padding:5px 10px;font-size:12.5px;}
+.irr-board .modal-footer{margin-top:10px;padding:10px 14px;flex:0 0 auto;}
 .irr-sec{font-weight:700;margin-top:12px;}
 .irr-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
 .irr-acts button{min-height:40px;}
@@ -8828,7 +8852,7 @@ function ir2RowHtml_(d){
     <td>${ir3Applied_(d)}<div><span class="pill ${basisCls}" title="${esc(bs.note)}">${esc(bs.label)}</span></div></td>
     <td>${(d.w&&d.w.hyd!=null)?esc(ir2N(d.w.hyd,1))+' min':'<span class="muted">—</span>'}</td>
     <td>${d.act.min!=null?esc(d.act.min)+' min':'<span class="muted">—</span>'}</td>
-    <td><span class="pill pill-${st[0]}">${esc(st[1])}</span>${overrun?'<div style="margin-top:6px;"><span class="pill pill-danger">Overrun</span></div>':''}${d.issues.length?`<div class="muted">⚑ ${d.issues.length} issue${d.issues.length>1?'s':''}</div>`:''}</td>
+    <td><div class="st-wrap"><span class="pill pill-${st[0]}">${esc(st[1])}</span>${overrun?'<span class="pill pill-danger">Overrun</span>':''}${d.issues.length?`<div class="muted">⚑ ${d.issues.length} issue${d.issues.length>1?'s':''}</div>`:''}</div></td>
     <td style="white-space:nowrap;">${canVerify?`<button class="btn-verify" ${IR2.busy?'disabled':''} onclick="event.stopPropagation();irrReview_('${id}','VERIFY')">Verify</button>`:''}<button class="btn-inspect" onclick="event.stopPropagation();irrOpen_('${id}')">Inspect</button></td>
   </tr>`;
 }
