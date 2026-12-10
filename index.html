@@ -764,6 +764,40 @@ button.vp-busy-btn:disabled{opacity:.82;}
 .irr-sec{font-weight:700;margin-top:12px;}
 .irr-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
 .irr-acts button{min-height:40px;}
+/* ---- Bed Status Board: card layout, columns scroll on their own ---- */
+#app:has(.bsb-left){height:100vh;height:100dvh;min-height:0;overflow:hidden;}
+#app:has(.bsb-left)>*{flex-shrink:0;}
+#app:has(.bsb-left)>.wrap{flex:1 1 0;min-height:0;}
+.wrap:has(>.bsb-left)>*{min-height:0;}
+.wrap:has(>.bsb-left) .mapscroll,.wrap:has(>.bsb-left) .panelbody{min-height:0;}
+.wrap:has(>.bsb-left)>.mapcol,.wrap:has(>.bsb-left)>.panel{background:#fff;}
+.wrap:has(>.bsb-left)>.panel{width:380px;overflow:hidden;}
+.bsb-left .card{border-radius:10px;box-shadow:none;background:#fff;}
+.bsb-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;}
+.bsb-chips span,.bsb-st{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:6px;background:color-mix(in srgb,var(--c) 28%,#fff);border:1px solid color-mix(in srgb,var(--c) 70%,#fff);color:var(--ink);white-space:nowrap;}
+.bsb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:8px;}
+.bsb-card{display:flex;flex-direction:column;gap:3px;text-align:left;background:#fff;border:1px solid var(--line);border-radius:9px;padding:8px 9px;font-family:inherit;font-size:11.5px;color:var(--ink);cursor:pointer;min-width:0;}
+.bsb-card:hover{border-color:var(--forest);}
+.bsb-card:focus-visible,.bsb-open:focus-visible{outline:2px solid var(--forest);outline-offset:2px;}
+.bsb-card.short{border:2px solid #D97706;}
+.bsb-card.sel{border:2px solid var(--forest);background:#F1F8F2;}
+.bsb-card.dim{opacity:.3;}
+.bsb-top{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12.5px;}
+.bsb-co{color:var(--ink-soft);} .bsb-crop{font-weight:700;}
+.bsb-bar{height:3px;background:var(--line);border-radius:2px;} .bsb-bar i{display:block;height:3px;background:var(--forest);border-radius:2px;}
+.bsb-tags{display:flex;flex-direction:column;align-items:flex-start;gap:3px;margin-top:auto;padding-top:3px;}
+.bsb-tag{font-size:10px;font-weight:700;border-radius:5px;padding:1px 6px;border:1px solid transparent;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.bsb-tag.act{background:#047857;color:#fff;} .bsb-tag.sf{background:#A85700;color:#fff;}
+.bsb-tag.plan{border-color:#64748B;color:#475569;} .bsb-tag.none{border-style:dashed;}
+.bsb-flags{display:flex;flex-wrap:wrap;gap:6px;font-size:10px;font-weight:700;color:var(--ink-soft);} .bsb-flags .v{color:#8A5A00;} .bsb-flags .x{color:var(--danger);}
+.bsb-sum{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:8px;}
+.bsb-sum h3{margin:0 0 10px;font-size:13.5px;}
+.bsb-sum>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;}
+.bsb-sum p{margin:0;border:1px solid var(--line);border-radius:8px;padding:8px 10px;} .bsb-sum span{display:block;font-size:11px;color:var(--ink-soft);} .bsb-sum b{font-size:19px;}
+.panelhead .bsb-open{margin-left:auto;margin-right:8px;background:var(--forest);color:#fff;font-family:inherit;font-size:12px;font-weight:700;padding:8px 12px;border-radius:8px;white-space:nowrap;}
+.panel .gt-row.is-done .gt-box{display:inline-flex;align-items:center;justify-content:center;flex:none;width:15px;height:15px;border-radius:50%;background:#2E7D32;font-size:0;}
+.panel .gt-row.is-done .gt-box::after{content:'\2713';color:#fff;font-size:10px;font-weight:800;}
+@media (max-width:760px){ #app:has(.bsb-left){height:auto;overflow:visible;} #app:has(.bsb-left)>.wrap{flex:1 0 auto;} .wrap:has(>.bsb-left)>.panel{width:100%;} }
 </style>
 </head>
 <body><div id="app"></div>
@@ -6991,53 +7025,36 @@ function bbFilterBar(){
  * Only live data is drawn: fill = Bed_Status, crop + cohort appear only on a bed a cohort actually holds (never the planting plan).
  * The original plan appears ONLY as the slate Plan sticker under the tile (review only); the Active sticker is the ground truth. */
 const BB_SHORT={'UNVERIFIED':'Not verified','POST-HARVEST ACTIVITIES':'Post-harvest','AVAILABLE':'Available','RESERVED':'Reserved','PLANTED':'Planted','GROWING':'Growing','HARVEST READY':'Harvest ready','HARVESTING':'Harvesting','BLOCKED':'Blocked'};
-function bbMapSVG(){
-  const cols=BEDS_PER_ROW, cw=84, ch=58, gap=6, blockGap=26, sh=TILE_STICKER_H, pvc=pvCounts();
-  let svg='', curY=16, any=false;
-  PLAN_BLOCKS.filter(b=>b===bb.sel).forEach(blk=>{   /* one block at a time, chosen from the block tabs (same idea as Bed layout) */
-    const d=bb.data[blk], isSel=true;
-    const lab=extra=>`<text class="blocklabel" x="10" y="${curY-5}">${esc(BLOCK_LABELS[blk])}${extra?' \u00b7 '+esc(extra):''}</text>`;
-    if(!d||d.error||!d.beds){
-      svg+=lab('')+`<text class="blocklabel" x="10" y="${curY+14}" style="font-weight:600;${d&&d.error?'fill:var(--danger);':''}">${esc(d&&d.error?d.error:(bb.busy?'Loading\u2026':'Not loaded'))}</text>`;
-      curY+=30+blockGap; return;
-    }
-    any=true;
-    const beds=d.beds.slice().sort((a,b)=>bbBedCmp(a.bedId,b.bedId)), rows=Math.ceil(beds.length/cols);
-    svg+=lab(beds.length+' bed'+(beds.length===1?'':'s'));
-    beds.forEach((x,idx)=>{
-      const id=String(x.bedId), st=bbStatusOf(x), v=bbStyle(st), tc=v.tc;
-      let cv=null; try{ cv=bedViewById(id); }catch(e){ cv=null; }
-      const match=bbMatches(x,cv);
-      const cohortId=String(x.currentCohortId||(cv&&cv.cohortId)||'').trim();
-      const crop=String((cv&&cv.cohortId&&cv.cropName)||'');
-      const col=idx%cols, row=Math.floor(idx/cols), bx=10+col*(cw+gap), by=curY+row*(ch+sh+gap);
-      const nSess=bedSessions(id).length, exc=bedExceptions(id).some(e=>e.status!=='RESOLVED');
-      const pht=phTile(cv), nOpen=pht.total, phDone=pht.started;
-      const l2=BB_SHORT[st]||v.label, no=id.split('-').pop();
-      const tip=id+' \u00b7 '+v.label+(cohortId?' \u00b7 '+cohortId:'');
-      let txt='';
-      if(match&&cohortId) txt=`<text x="${bx+cw/2}" y="${by+29}" text-anchor="middle" font-size="11" font-weight="800" fill="${tc}">${esc(cohortId)}</text>
-        <text x="${bx+cw/2}" y="${by+41}" text-anchor="middle" font-size="9" font-weight="600" fill="${tc}">${esc(crop.slice(0,13))}</text>
-        <text x="${bx+cw/2}" y="${by+52}" text-anchor="middle" font-size="7.5" font-weight="700" fill="${tc}" opacity=".85">${esc(l2)}</text>`;
-      else if(match) txt=`<text x="${bx+cw/2}" y="${by+(nOpen?30:33)}" text-anchor="middle" font-size="8" font-weight="700" fill="${tc}">No crop assigned</text>
-        <text x="${bx+cw/2}" y="${by+(nOpen?42:46)}" text-anchor="middle" font-size="8" font-weight="800" fill="${tc}">${esc(l2)}</text>
-        ${nOpen?`<text x="${bx+cw/2}" y="${by+52}" text-anchor="middle" font-size="7.5" font-weight="700" fill="${tc}" opacity=".85">${phDone?pht.done+'/'+pht.total+' done':pht.open+' open'}</text>${phTileBar(pht,bx,by,cw,ch)}`:''}`;
-      svg+=`<g class="badge" tabindex="0" role="button" opacity="${match?1:0.28}" style="cursor:pointer;" onclick="bbBedClick('${esc(id)}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bbBedClick('${esc(id)}');}">
-        <title>${esc(tip)}</title>
-        <rect class="bed ${bb.bedSel===id?'selected':''}" x="${bx}" y="${by}" width="${cw}" height="${ch}" rx="6" fill="${v.fill}"${cv&&cohortId?tileStroke(Object.assign({},cv,{cohortId:cohortId})):(phDone&&!cohortId?' stroke="#1F3A2E" stroke-width="2"':'')}></rect>
-        <text x="${bx+6}" y="${by+11}" font-size="8" font-weight="700" fill="${tc}" opacity=".7">${esc(no)}</text>
-        ${txt}
-        ${nSess?`<circle cx="${bx+cw-9}" cy="${by+9}" r="7" fill="#1F3A2E" stroke="#fff" stroke-width="1"></circle><text x="${bx+cw-9}" y="${by+11.8}" text-anchor="middle" font-size="8" font-weight="800" fill="#fff">${nSess}</text>`:''}
-        ${exc?`<circle cx="${bx+cw-(nSess?23:19)}" cy="${by+7}" r="4" fill="var(--danger)"></circle>`:''}
-        ${pvc[id]?`<circle cx="${bx+cw-8}" cy="${by+ch-8}" r="6" fill="#E0A53D" stroke="#fff" stroke-width="1"></circle><text x="${bx+cw-8}" y="${by+ch-5.2}" text-anchor="middle" font-size="8" font-weight="800" fill="#1B1B18">${pvc[id]}</text>`:''}
-        ${cv?tileStickers(Object.assign({},cv,{cohortId:cohortId||cv.cohortId}),bx,by,cw,ch):''}
-      </g>`;
-    });
-    curY+=rows*(ch+sh+gap)+blockGap;
-  });
-  if(!any&&!bb.busy) return `<div class="empty">No beds loaded.</div>`;
-  const W=10+cols*(cw+gap);
-  return `<svg viewBox="0 0 ${W} ${curY}" width="${W}" height="${curY}" xmlns="http://www.w3.org/2000/svg" style="max-width:100%;">${svg}</svg>`;
+function bbMapSVG(){   /* name kept for callers; now draws HTML cards, not SVG */
+  const d=bb.data[bb.sel], pvc=pvCounts();
+  if(!d||d.error||!d.beds) return `<div class="empty">${esc(d&&d.error?d.error:(bb.busy?'Loading\u2026':'Not loaded'))}</div>`;
+  if(!d.beds.length) return `<div class="empty">No beds loaded.</div>`;
+  return `<div class="bsb-grid">${d.beds.slice().sort((a,b)=>bbBedCmp(a.bedId,b.bedId)).map(x=>{
+    const id=String(x.bedId), st=bbStatusOf(x), v=bbStyle(st);
+    let cv=null; try{ cv=bedViewById(id); }catch(e){ cv=null; }
+    const cohort=String(x.currentCohortId||(cv&&cv.cohortId)||'').trim(), crop=String((cv&&cv.cohortId&&cv.cropName)||'');
+    const nSess=bedSessions(id).length, exc=bedExceptions(id).some(e=>e.status!=='RESOLVED'), ph=phTile(cv), p=cv&&cv.plan;
+    const sf=!!(cv&&cv.shortfall), dob=(cv&&cv.plantingDate)||'';
+    const act=cohort?`<span class="bsb-tag ${sf?'sf':'act'}" title="${esc((sf?'Shortfall \u00b7 ':'')+'Active: '+cohort)}">${esc(dob?'Act. DOB '+dob:'DOB not verified')}</span>`:'';
+    const plan=p?`<span class="bsb-tag plan" title="${esc('Window: '+(p.window||'none on file'))}">Plan: ${esc(p.cohortId||p.cropId||'')}</span>`:(cohort?'<span class="bsb-tag plan none">Unplanned slot</span>':'');
+    return `<button class="bsb-card ${bb.bedSel===id?'sel':''} ${sf?'short':''} ${bbMatches(x,cv)?'':'dim'}" onclick="bbBedClick('${esc(id)}')">
+      <span class="bsb-top"><b>Bed ${esc(id.split('-').pop())}</b><span class="bsb-st" style="--c:${v.fill}">${esc(BB_SHORT[st]||v.label)}</span></span>
+      <span class="bsb-co">${esc(cohort||'No crop assigned')}</span>
+      <span class="bsb-crop">${esc(cohort?crop:(ph.total?(ph.started?ph.done+'/'+ph.total+' steps done':ph.open+' steps open'):'\u2014'))}</span>
+      ${!cohort&&ph.started&&ph.total?`<span class="bsb-bar"><i style="width:${Math.round(100*ph.done/ph.total)}%"></i></span>`:''}
+      <span class="bsb-tags">${act}${plan}</span>
+      ${nSess||exc||pvc[id]?`<span class="bsb-flags">${nSess?`<span>${nSess} task${nSess>1?'s':''}</span>`:''}${pvc[id]?`<span class="v">${pvc[id]} to verify</span>`:''}${exc?'<span class="x">Exception</span>':''}</span>`:''}
+    </button>`;
+  }).join('')}</div>`;
+}
+/* Summary under the grid: counts for the selected block, from data already loaded. */
+function bbSummary(){
+  const d=bb.data[bb.sel]; if(!d||!d.beds) return '';
+  const ids=new Set(d.beds.map(x=>String(x.bedId))), pvc=pvCounts();
+  const ses=(state.sessions||[]).filter(x=>ids.has(String(x.bedId))&&String(x.status||'').toUpperCase()!=='COMPLETED');
+  const items=[['Active tasks',ses.length],['Workers assigned',new Set(ses.map(x=>x.workerId||x.workerName).filter(Boolean)).size],
+    ['Pending approvals',d.beds.reduce((n,x)=>n+(pvc[x.bedId]||0),0)],['Open exceptions',d.beds.reduce((n,x)=>n+bedExceptions(String(x.bedId)).filter(e=>e.status!=='RESOLVED').length,0)]];
+  return `<section class="bsb-sum"><h3>${esc(BLOCK_LABELS[bb.sel])} operational summary</h3><div>${items.map(i=>`<p><span>${i[0]}</span><b>${i[1]}</b></p>`).join('')}</div></section>`;
 }
 /* Block tabs for the Bed status board: pick one block, see its beds as a single grid (no long scroll through every block). */
 function bbBlockTabs(){
@@ -7282,7 +7299,7 @@ function bbPanelHTML(){
   if(cohort) tabs.push(['harvest','Harvest']);
   const tab=tabs.some(t=>t[0]===bb.tab)?bb.tab:'overview';
   const meta=cohort?`${esc(blockLabel)} \u00b7 ${esc(cropName||'Cohort')} \u00b7 ${esc(cohort)}`:`${esc(blockLabel)} \u00b7 ${esc((locType||'field').toLowerCase())} bed \u00b7 ${esc(short)}`;
-  const head=`<div class="panelhead bb-ctx" style="position:sticky;top:0;z-index:3;background:var(--card,#fff);"><div><h2>${esc(id)} <span class="chip chip-neutral" style="font-size:11px;">${esc(short)}</span></h2><div class="meta">${meta}${b&&b.plantingDate?' · Planted '+esc(b.plantingDate):''}</div></div><button onclick="bbClosePanel()" aria-label="Close bed panel">\u2715</button></div>
+  const head=`<div class="panelhead bb-ctx" style="position:sticky;top:0;z-index:3;background:var(--card,#fff);"><div><h2>${esc(id)} <span class="chip chip-neutral" style="font-size:11px;">${esc(short)}</span></h2><div class="meta">${meta}${b&&b.plantingDate?' · Planted '+esc(b.plantingDate):''}</div></div>${cohort?`<button class="bsb-open" onclick="bbSetTab('overview');setGateTab('crop')">Open Activities</button>`:''}<button onclick="bbClosePanel()" aria-label="Close bed panel">\u2715</button></div>
     <div class="tabs">${tabs.map(t=>`<button class="${tab===t[0]?'active':''}" onclick="bbSetTab('${t[0]}')">${esc(t[1])}</button>`).join('')}</div>`;
   let body='';
   if(bb.act&&bb.act.bedId===id) body=bbActBody();
@@ -8086,8 +8103,9 @@ function bbScreen(){
       <button id="bb-release" class="btn btn-primary" style="width:auto;margin:0;padding:10px 18px;" ${bb.relBusy||!d||!d.eligible||!bb.reason.trim()||!bb.confirm?'disabled':''} onclick="bbRelease()">Release ${d?d.eligible:''} bed${d&&d.eligible===1?'':'s'}</button>${bb.relBusy&&bb.res&&bb.res.partial?`<button class="btn btn-outline" style="width:auto;margin:0;padding:10px 18px;" onclick="bbRelStop()">Stop after this batch</button>`:''}</div></div>`;
   const overview=`<h2 style="margin:0 0 4px;">Bed status board · ${esc(BLOCK_LABELS[bb.sel])}</h2>
     <div class="note" style="margin-top:0;">Live Bed_Status from BED_MASTER. A bed is Available only after a manager verifies it is physically ready (BED_STATUS_RULES R11, R13, R14, R15); planning never changes it. Pick a block on the left, click a bed to open its profile on the right. Not verified and Blocked beds can be verified ready from the bed profile.</div>
-    <div style="margin:10px 0 6px;">${grid||`<div class="empty">${bb.busy?'Loading\u2026':'No beds loaded.'}</div>`}</div>
-    <div class="qsub" style="margin:0 0 14px;">Tile color = live bed status. A crop and cohort show only on a bed a cohort actually holds; the planting plan is not shown here. A dark circled number is how many activities are assigned or running on that bed right now, a red dot an open exception. An amber number means that many things on the bed are waiting for your verification. The block you pick is also the one Start of operations works on.</div>`;
+    <div style="margin:10px 0 6px;">${grid}</div>
+    <div class="qsub" style="margin:0 0 14px;">Grey tag: original plan. Green tag: actual planting date (amber for a shortfall crop).</div>
+    ${bbSummary()}`;
   const nVerify=state.lastSync?(pvActivities().length+pvPlantings().length+pvReadyBeds().length):0;
   const nReview=(!IS_DEMO&&!rb.hide)?rvCount_():0;
   const nTasks=(state.sessions||[]).filter(x=>String(x.status||'').toUpperCase()!=='COMPLETED').length;
@@ -8109,11 +8127,11 @@ function bbScreen(){
     if(!d) return `<div class="card" onclick="bbSelect('${b}')" style="cursor:pointer;"><div class="row"><span><b style="color:var(--ink);">${esc(BLOCK_LABELS[b])}</b></span><span class="chip chip-neutral">${bb.busy?'Loading\u2026':'Not loaded'}</span></div></div>`;
     if(d.error) return `<div class="card qwarn" onclick="bbSelect('${b}')" style="cursor:pointer;"><div class="row"><span><b style="color:var(--ink);">${esc(BLOCK_LABELS[b])}</b></span></div><div class="note" style="color:var(--danger);">${esc(d.error)}</div></div>`;
     const cnt={}; d.beds.forEach(x=>{ const k=bbStatusOf(x); cnt[k]=(cnt[k]||0)+1; });
-    const lines=BB_STATUS.filter(st=>cnt[st[0]]).map(st=>`<div class="row"><span><i class="sw" style="display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;background:${st[2]};border:1px solid var(--line);"></i>${esc(BB_SHORT[st[0]]||st[1])}</span><span>${cnt[st[0]]}</span></div>`).join('');
+    const lines=`<div class="bsb-chips">${BB_STATUS.filter(st=>cnt[st[0]]).map(st=>`<span style="--c:${st[2]}">${cnt[st[0]]} ${esc(BB_SHORT[st[0]]||st[1])}</span>`).join('')}</div>`;
     return `<div class="card" onclick="bbSelect('${b}')" style="cursor:pointer;${(bb.sec==='review'?rb.fBlock===b:b===bb.sel)?'outline:2px solid var(--forest);':''}"><div class="row"><span><b style="color:var(--ink);">${esc(BLOCK_LABELS[b])}</b></span><span>${d.beds.length} beds${(bb.sec==='review'&&rvc[b])?` <span class="chip chip-warn" title="Waiting for your review">${rvc[b]} to review</span>`:''}${pvc[b]?` <span class="chip chip-warn" title="Waiting for your verification">${pvc[b]}</span>`:''}</span></div>${lines}</div>`;
   }).join('');
   const secHtml=(SECS.find(x=>x[0]===bb.sec)||SECS[0])[3];
-  return `<div class="leftpanel"><div class="qsub" style="margin:0 0 6px;font-weight:700;letter-spacing:.06em;">MANAGER APPROVALS</div><nav class="bb-nav" aria-label="Bed status board sections" style="position:static;margin-bottom:14px;">${navBtns}</nav><div class="qsub" style="margin:0 0 6px;font-weight:700;letter-spacing:.06em;">START OF OPERATIONS</div>${blockCards}</div>
+  return `<div class="leftpanel bsb-left"><div class="qsub" style="margin:0 0 6px;font-weight:700;letter-spacing:.06em;">MANAGER APPROVALS</div><nav class="bb-nav" aria-label="Bed status board sections" style="position:static;margin-bottom:14px;">${navBtns}</nav><div class="qsub" style="margin:0 0 6px;font-weight:700;letter-spacing:.06em;">START OF OPERATIONS</div>${blockCards}</div>
     <div class="mapcol">
     <div class="toolbar" style="justify-content:flex-end;">
       ${bb.sec==='review'?'':reviewButton()}
