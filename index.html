@@ -660,6 +660,37 @@ button.vp-busy-btn:disabled{opacity:.82;}
 .ir3-t td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top;color:var(--ink);}
 .ir3-t tbody tr{cursor:pointer;} .ir3-t tbody tr:hover{background:rgba(31,58,46,.06);}
 .ir3-t tbody tr:last-child td{border-bottom:0;}
+.sheet.irr-board{max-width:min(1400px,96vw);width:96vw;max-height:92vh;}
+.ir3-t{min-width:1100px;}
+/* Stage 1 polish: modern manager board. Tints mix from the theme colours, so dark mode keeps working. */
+.sheet.irr-board{--sage:color-mix(in srgb,var(--forest) 9%,var(--paper));--shadow:0 10px 30px rgba(20,38,29,.12);
+  border-radius:20px;padding:24px 26px;box-shadow:0 24px 70px rgba(20,38,29,.28);}
+.sheet.irr-board .ir3-top{align-items:center;padding-bottom:14px;border-bottom:1px solid var(--line);margin-bottom:14px;}
+.sheet.irr-board .ir3-top h2{font-size:22px;font-weight:700;}
+.sheet.irr-board .ir3-top .sub{font-size:13px;}
+.sheet.irr-board .ir3-acts .btn{border-radius:10px;min-height:40px;padding:0 16px;}
+.sheet.irr-board .irr-season{background:var(--sage);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin:0 0 14px;box-shadow:var(--shadow);}
+.sheet.irr-board .irr-season-h b{font-size:16px;color:var(--forest);}
+.sheet.irr-board .irr-season-h .sub{font-weight:600;}
+.sheet.irr-board .irr-season-n{font-size:14px;}
+.sheet.irr-board .irr-bar{background:var(--line);}
+.sheet.irr-board .ir3-kpis{gap:12px;margin:0 0 14px;}
+.sheet.irr-board .ir3-tile{border-radius:14px;box-shadow:var(--shadow);border:0;background:var(--paper);padding:14px 16px;}
+.sheet.irr-board .ir3-tile b{font-size:26px;font-weight:700;}
+.sheet.irr-board .ir3-tile span{font-weight:600;}
+.sheet.irr-board .ir3-filters{margin:0 0 12px;gap:10px;}
+.sheet.irr-board .ir3-filters input[type=search]{flex:1 1 280px;min-height:42px;border-radius:12px;padding:0 14px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font-size:14px;}
+.sheet.irr-board .ir3-filters select{min-height:42px;border-radius:12px;padding:0 10px;border:1px solid var(--line);background:var(--paper);color:var(--ink);}
+.sheet.irr-board .ir3-seg{border-radius:12px;padding:4px;}
+.sheet.irr-board .ir3-seg button{min-height:36px;border-radius:9px;}
+.sheet.irr-board .ir3-tw{border-radius:16px;box-shadow:var(--shadow);}
+.sheet.irr-board .ir3-t th{background:var(--sage);padding:12px 14px;font-size:11.5px;}
+.sheet.irr-board .ir3-t td{padding:13px 14px;font-size:13.5px;line-height:1.35;}
+.sheet.irr-board .ir3-t td .sub{margin-top:3px;font-size:12px;}
+.sheet.irr-board .ir3-t tbody tr:hover{background:color-mix(in srgb,var(--forest) 6%,var(--paper));}
+.sheet.irr-board .ir3-t .chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600;margin-top:3px;}
+.sheet.irr-board .ir3-t .chip::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block;}
+.sheet.irr-board .dc-mini{border-radius:8px;min-height:32px;padding:0 12px;font-weight:600;}
 .irr-sec{font-weight:700;margin-top:12px;}
 .irr-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
 .irr-acts button{min-height:40px;}
@@ -3142,7 +3173,7 @@ function modalHTMLBase(){
   else if(ui.modal==='activity-profile') inner=activityProfileModal();
   else if(ui.modal==='one-worker') inner=oneWorkerModal();
   else if(ui.modal==='irr-review') inner=irrReviewModal();
-  return `<div class="overlay" onclick="ovBackdropClick(this,event)"><div class="sheet${ui.modal==='queue'||ui.modal==='team'||ui.modal==='urgent'||ui.modal==='phassign'||ui.modal==='new-activity'||ui.modal==='activity-profile'||ui.modal==='one-worker'||ui.modal==='irr-review'?' wide':((ui.modal==='dispatch'&&!ui.modalDraft.fixedActivity))?' xwide':''}">${inner}</div></div>`;
+  return `<div class="overlay" onclick="ovBackdropClick(this,event)"><div class="sheet${ui.modal==='queue'||ui.modal==='team'||ui.modal==='urgent'||ui.modal==='phassign'||ui.modal==='new-activity'||ui.modal==='activity-profile'||ui.modal==='one-worker'?' wide':(ui.modal==='irr-review'?' wide irr-board':((ui.modal==='dispatch'&&!ui.modalDraft.fixedActivity))?' xwide':'')}">${inner}</div></div>`;
 }
 /* Activity catalog — LIVE from ACTIVITY_REFERENCE (get-manager-today-view -> activityCatalog).
  * Groups come from Activity_Domain; only rows a manager can dispatch as a worker session are sent
@@ -8704,7 +8735,7 @@ function ir2SeasonHtml_(){
 function ir2Kpi_(){
   const issues=IR2_D.filter(d=>d.issues.length).length, unrev=IR2_D.filter(d=>d.status==='UNREVIEWED').length, over=IR2_D.filter(d=>d.w&&d.w.overrun).length;
   const tile=(label,val,tone)=>`<div class="ir3-tile${tone?' '+tone:''}"><span>${label}</span><b>${val}</b></div>`;
-  return `<div class="ir3-kpis">${tile('Runs (60 days)',IR2_D.length,'')}${tile('Unreviewed',unrev,unrev?'warn':'')}${tile('Issues &amp; outliers',issues,issues?'warn':'')}${tile('Overruns past cutoff',over,over?'bad':'')}</div>`;
+  return `<div class="ir3-kpis">${tile('Runs (60 days)',IR2_D.length,'')}${tile('Blocks with runs',new Set(IR2_D.map(d=>String(d.r.Bed_ID||'').split('-')[0].toUpperCase()).filter(Boolean)).size,'')}${tile('Unreviewed',unrev,unrev?'warn':'')}${tile('Issues &amp; outliers',issues,issues?'warn':'')}${tile('Overruns past cutoff',over,over?'bad':'')}</div>`;
 }
 function ir2View_(){
   const q=String(IR2.q||'').trim().toLowerCase();
