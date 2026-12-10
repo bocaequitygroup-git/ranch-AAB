@@ -8449,6 +8449,7 @@ function ir2SuppParse_(text){
   const pick=k=>{const m=t.match(new RegExp(k+'=([^;]*)'));return m?String(m[1]).trim():'';};
   const obs=t.indexOf('observations=');
   return {originalGallons:pick('originalGallons'),originalMinutes:pick('originalMinutes'),reason:pick('reason'),
+          inspected:pick('inspected')==='YES',findings:pick('findings'),
           observations:obs>=0?t.slice(obs+'observations='.length).trim():''};
 }
 async function ir2LoadRequests_(logId){
@@ -8460,7 +8461,7 @@ async function ir2LoadRequests_(logId){
     const q=await apiCall('get-daily-queue',{},60000);
     const hit=((q&&q.attention)||[]).find(it=>String(it.detail||'').indexOf('[SUPPLEMENTAL_WATER]')===0&&String(it.detail).indexOf('sessionId='+sid+';')>=0);
     if(!hit) IR2.req[sid]={st:'none'};
-    else { const p=ir2SuppParse_(hit.detail); IR2.req[sid]={st:'open',reason:p.reason,obs:p.observations,originalGallons:p.originalGallons,originalMinutes:p.originalMinutes,gal:'',busy:false,err:''}; }
+    else { const p=ir2SuppParse_(hit.detail); IR2.req[sid]={st:'open',reason:p.reason,obs:p.observations,inspected:p.inspected,findings:p.findings,originalGallons:p.originalGallons,originalMinutes:p.originalMinutes,gal:'',note:'',why:'',decline:false,busy:false,err:''}; }
   }catch(e){ IR2.req[sid]={st:'err',msg:(e&&e.message)||'could not reach the server'}; }
   ir2Redraw_();
 }
@@ -8471,24 +8472,48 @@ function ir2RequestHtml_(sid){
   if(q.st==='err') return head+`<div class="sub" style="color:#b00020;">Could not check for a request (${esc(q.msg)}).</div>`;
   if(q.st==='none') return head+'<div class="sub">No open request for this run.</div>';
   if(q.st==='approved') return head+`<div class="sub" style="color:#0a6e3a;">${esc(q.ok)}</div>`;
-  return head+`<div class="sub"><b>Worker reason:</b> ${esc(q.reason||'—')}</div>
+  if(q.decline) return head+`<div class="sub"><b>Worker reason:</b> ${esc(q.reason||'—')}</div>
+    <label class="sub">Why is it declined? (the worker sees this)</label>
+    <input type="text" maxlength="300" style="width:100%;min-height:40px;" value="${esc(q.why||'')}" oninput="ir2SuppField_('${esc(sid)}','why',this.value)">
+    ${q.err?`<div class="sub" style="color:#b00020;">${esc(q.err)}</div>`:''}
+    <div class="irr-acts"><button class="btn btn-outline" ${q.busy?'disabled':''} onclick="ir2SuppDecline_('${esc(sid)}')">${q.busy?'Declining…':'Decline request'}</button>
+    <button class="btn btn-outline" ${q.busy?'disabled':''} onclick="ir2SuppField_('${esc(sid)}','decline',false);ir2Redraw_();">Back</button></div>`;
+  return head+`<div class="sub">${q.inspected?'&#10003; Worker confirmed the post-irrigation inspection and that the bed still needs water.':'Inspection not confirmed (older request).'}</div>
+    <div class="sub"><b>Worker reason:</b> ${esc(q.reason||'—')}</div>
     <div class="sub"><b>Observations:</b> ${esc(q.obs||'none given')}</div>
+    ${q.findings?`<div class="sub"><b>Post-irrigation check:</b> ${esc(q.findings)}</div>`:''}
     <div class="sub">Original run: ${esc(q.originalGallons||'—')} gal, ${esc(q.originalMinutes||'—')} min authorized. Approving creates a NEW irrigation run with its own runtime. The original run is not changed.</div>
     <label class="sub">Approved additional gallons</label>
     <input type="number" min="0" step="0.1" style="width:100%;min-height:40px;" value="${esc(q.gal||'')}" oninput="ir2SuppSet_('${esc(sid)}',this.value)">
+    <label class="sub">Note to the worker (optional)</label>
+    <input type="text" maxlength="300" style="width:100%;min-height:40px;" value="${esc(q.note||'')}" oninput="ir2SuppField_('${esc(sid)}','note',this.value)">
     ${q.err?`<div class="sub" style="color:#b00020;">${esc(q.err)}</div>`:''}
     ${q.needFlow?`<div class="irr-acts"><button class="btn btn-outline" onclick="openBedFlow('${esc(q.needFlow)}')">Record / approve a bed flow test for ${esc(q.needFlow)}</button></div>`:''}
-    <div class="irr-acts"><button class="btn btn-outline" ${q.busy?'disabled':''} onclick="ir2SuppApprove_('${esc(sid)}')">${q.busy?'Creating new run…':'Approve and create new run'}</button></div>`;
+    <div class="irr-acts"><button class="btn btn-outline" ${q.busy?'disabled':''} onclick="ir2SuppApprove_('${esc(sid)}')">${q.busy?'Creating new run…':'Approve and create new run'}</button>
+    <button class="btn btn-outline" ${q.busy?'disabled':''} onclick="ir2SuppField_('${esc(sid)}','decline',true);ir2Redraw_();">Decline…</button></div>`;
 }
 function ir2SuppSet_(sid,v){ if(IR2.req[sid]) IR2.req[sid].gal=v; }
+function ir2SuppField_(sid,k,v){ if(IR2.req[sid]){ IR2.req[sid][k]=v; if(k==='decline') IR2.req[sid].err=''; } }
+async function ir2SuppDecline_(sid){
+  const q=IR2.req[sid]; if(!q||q.st!=='open'||q.busy) return;
+  const why=String(q.why||'').trim();
+  if(!why){ q.err='Enter why the request is declined. The worker sees it.'; ir2Redraw_(); return; }
+  q.busy=true; q.err=''; ir2Redraw_();
+  try{
+    await apiCall('decline-additional-water',{sessionId:sid,declineReason:why},60000);
+    IR2.req[sid]={st:'approved',ok:'Declined. The worker sees your reason: '+why};
+  }catch(e){ q.busy=false; q.err='Not declined: '+((e&&e.message)||'unknown error'); }
+  ir2Redraw_();
+}
 async function ir2SuppApprove_(sid){
   const q=IR2.req[sid]; if(!q||q.st!=='open'||q.busy) return;
   const gal=Number(q.gal);
   if(!(gal>0)){ q.err='Enter the additional gallons (more than zero).'; ir2Redraw_(); return; }
   q.busy=true; q.err=''; q.needFlow=''; ir2Redraw_();
   try{
-    const res=await apiCall('approve-additional-water',{sessionId:sid,approvedGallons:gal},240000);
-    IR2.req[sid]={st:'approved',ok:'Approved. A new irrigation run was created for '+gal+' gal. The original run is unchanged.'};
+    const res=await apiCall('approve-additional-water',{sessionId:sid,approvedGallons:gal,managerNote:String(q.note||'').trim()},240000);
+    const runs=((res&&res.createdSessions)||[]).join(', ');
+    IR2.req[sid]={st:'approved',ok:'Approved. A new irrigation run'+(runs?' ('+runs+')':'')+' was created for '+gal+' gal'+(res&&res.runtimeMinutes?' ('+(Math.round(Number(res.runtimeMinutes)*10)/10)+' min)':'')+'. The original run is unchanged.'};
     try{ ir2Load(true); }catch(e){}
     void res;
   }catch(e){
