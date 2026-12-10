@@ -6252,6 +6252,76 @@ function irrWaterLabel_(r){
   if(r.waterFlowStatus==='FLOWING') return r.cutoffOverdue?'Cutoff passed · closure outstanding':'Water flowing';
   return r.waterFlowStatus||'—';
 }
+/* ---- Manager water orders on the Water monitor (ACT_031). A tap is an ORDER only: the server records it, and the worker
+   must physically operate the valve and confirm it on the worker app. Server: water-directive (IrrigationWaterDirectives.gs). ---- */
+const IRR_WDIR_TXT_ = { PAUSE_REQUESTED:'Pause ordered', RESUME_AUTHORIZED:'Resume authorized', STOP_REQUESTED:'Stop ordered' };
+function irrWdirControlsHtml_(r){
+  const sid=String(r.sessionId||'').replace(/[^A-Za-z0-9_-]/g,'');
+  if(!sid||!r.operatingMode||r.sessionStatus==='COMPLETED'||r.physicalClosureConfirmedAt) return '';
+  const wf=String(r.waterFlowStatus||'').trim().toUpperCase();
+  const d=String(r.directiveState||'').trim().toUpperCase();
+  const pending=!!IRR_WDIR_TXT_[d]&&(wf==='FLOWING'||wf==='PAUSED');
+  const badge=pending?`<div class="qsub" style="color:#8A5A00;font-weight:700;">\u23f3 ${esc(IRR_WDIR_TXT_[d])}${r.directiveReason?': '+esc(r.directiveReason):''} \u00b7 waiting for the worker to confirm at the valve</div>`:'';
+  const btn=(dir,label,danger,disabled)=>`<button class="btn btn-outline" style="width:auto;margin:4px 6px 0 0;${danger?'color:#B3261E;border-color:#B3261E;':''}" ${disabled?'disabled':''} onclick="irrWdirOpen('${sid}','${dir}')">${esc(label)}</button>`;
+  let btns='';
+  if(wf===''||wf==='NOT_STARTED') btns+=btn('CANCEL','Cancel water',false,false);
+  if(wf==='FLOWING') btns+=btn('PAUSE','Pause water',false,pending)+btn('STOP','Stop water',true,false);
+  if(wf==='PAUSED') btns+=btn('RESUME','Resume water',false,pending)+btn('STOP','Stop water',true,false);
+  if(!btns) return badge;
+  return `${badge}<div style="margin-top:6px;">${btns}</div>`;
+}
+function irrWdirDone_(dir,res,atValve){
+  const at=!!(res&&res.attested)||!!atValve;
+  if(dir==='CANCEL') return (res&&res.message)||'Run cancelled. The zone is released.';
+  if(dir==='PAUSE') return at?'Water paused. The valve closure was recorded.':'Pause ordered. Water keeps running until the worker closes the valve and confirms.';
+  if(dir==='RESUME') return at?'Water resumed. The cutoff moves later by the paused time.':'Resume authorized. Water stays off until the worker opens the valve and confirms.';
+  return at?'Water stopped. The valve-off was recorded.':'Stop ordered. Water keeps running until the worker closes the valve and confirms.';
+}
+function irrWdirOpen(sid,dir){
+  const T={CANCEL:'Cancel this water run',PAUSE:'Pause the water',RESUME:'Resume the water',STOP:'Stop the water'};
+  const H={CANCEL:'The water never started, so this takes effect at once. The worker\u2019s waiting card is removed and the zone is released.',
+    PAUSE:'This is an order. The water keeps running until the worker closes the valve and confirms it on their phone.',
+    RESUME:'This authorizes the worker to reopen the valve. Water stays off until the worker opens it and confirms.',
+    STOP:'This is an order to end the water. The water keeps running until the worker closes the valve and confirms it.'};
+  const old=document.getElementById('irrWdirOverlay'); if(old) old.remove();
+  const ov=document.createElement('div'); ov.id='irrWdirOverlay';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  ov.innerHTML=`<div role="dialog" aria-modal="true" aria-labelledby="irrWdirTitle" style="background:var(--surface,#fff);color:var(--text,#111);border-radius:12px;max-width:440px;width:100%;padding:18px;box-shadow:0 10px 30px rgba(0,0,0,.3);">
+    <h3 id="irrWdirTitle" style="margin:0 0 6px;">${esc(T[dir]||'Water order')}</h3>
+    <p class="hint" style="margin:0 0 10px;">${esc(H[dir]||'')}</p>
+    <label style="display:block;font-weight:600;">Reason (required, the worker sees it)</label>
+    <input id="irrWdirReason" class="input" maxlength="300" autocomplete="off" placeholder="e.g. pump pressure alarm, leak at lateral, rain" style="width:100%;margin-top:4px;">
+    ${dir==='CANCEL'?'':`<label style="display:flex;gap:8px;align-items:flex-start;margin-top:10px;"><input type="checkbox" id="irrWdirAtValve" style="margin-top:3px;"><span>I am at the valve and physically did it myself. Leave unticked to send the order to the worker.</span></label>`}
+    <div id="irrWdirErr" role="alert" style="color:#B3261E;margin-top:8px;min-height:1em;"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
+      <button class="btn btn-outline" style="width:auto;" id="irrWdirNo">Close</button>
+      <button class="btn" style="width:auto;" id="irrWdirGo">${esc(T[dir]||'Send')}</button>
+    </div></div>`;
+  document.body.appendChild(ov);
+  const close=()=>ov.remove();
+  ov.addEventListener('click',e=>{ if(e.target===ov) close(); });
+  ov.querySelector('#irrWdirNo').onclick=close;
+  ov.querySelector('#irrWdirGo').onclick=async()=>{
+    const reason=String(ov.querySelector('#irrWdirReason').value||'').trim();
+    const err=ov.querySelector('#irrWdirErr');
+    if(reason.length<3){ err.textContent='Enter the reason first (at least 3 characters).'; return; }
+    const cb=ov.querySelector('#irrWdirAtValve');
+    const atValve=!!(cb&&cb.checked);
+    const go=ov.querySelector('#irrWdirGo'); go.disabled=true; go.textContent='Sending\u2026'; err.textContent='';
+    try{
+      const res=await apiCall('water-directive',{sessionId:sid,directive:dir,reason:reason,atValve:atValve},45000);
+      close();
+      if(res&&res.attestationFailed) toast(res.message||'The order was recorded but your valve action was not.',6000);
+      else toast(irrWdirDone_(dir,res,atValve),6000);
+      await irrWaterLoad();
+    }catch(e){
+      go.disabled=false; go.textContent=T[dir]||'Send';
+      err.textContent=(e&&e.message)||'Not sent. Check the connection and try again.';
+    }
+  };
+  setTimeout(()=>{ const i=ov.querySelector('#irrWdirReason'); if(i) i.focus(); },0);
+}
+
 function irrWaterMonitorHTML(){
   if(irr.wbusy&&!irr.wdash) return '<div class="card">Loading water monitor…</div>';
   if(irr.wErr&&!irr.wdash) return `<div class="card">${esc(irr.wErr)}<br><button class="btn btn-outline" style="width:auto;margin-top:8px" onclick="irrWaterLoad()">Retry</button></div>`;
@@ -6270,6 +6340,7 @@ function irrWaterMonitorHTML(){
     <div class="qsub">Labor ${esc(irrWN_(r.workerLaborMinutes))} min (worker activity) · Hydraulic ${esc(irrWN_(r.hydraulicRuntimeMinutes))} min (water flow)</div>
     <div class="qsub">Water started ${esc(irrWT_(r.waterFlowStartedAt))} · authorized cutoff ${esc(irrWT_(r.authorizedCutoffAt))}</div>
     ${closed?`<div class="qsub">${esc(closeTxt)}</div>`:''}
+    ${irrWdirControlsHtml_(r)}
   </div>`;};
   return `<div class="cal-align" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;"><span><b>${irr.wdash.overdueCutoffs||0} cutoff(s) passed · ${irr.wdash.outstandingClosures||0} closure(s) outstanding</b> · last 14 days${irr.wbusy?' · updating…':''}</span><button class="btn btn-outline" style="width:auto;margin:0" ${irr.wbusy?'disabled':''} onclick="irrWaterLoad()">Refresh</button></div>
     <div style="margin:8px 0;">${chips}</div>
