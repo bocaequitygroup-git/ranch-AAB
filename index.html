@@ -638,6 +638,28 @@ button.vp-busy-btn:disabled{opacity:.82;}
 .irr-drawer{position:fixed;top:0;right:0;bottom:0;width:min(460px,100vw);overflow:auto;background:#fff;box-shadow:-8px 0 24px rgba(0,0,0,.25);padding:16px;z-index:60;}
 .irr-drawer table{width:100%;font-size:12.5px;border-collapse:collapse;}
 .irr-drawer td{padding:4px 6px;border-bottom:1px solid #E2E8F0;}
+/* Irrigation runs board: visual refresh (VPOS palette, follows the theme) */
+.ir3-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:6px;}
+.ir3-top h2{margin:0;font-size:20px;color:var(--ink);}
+.ir3-top .sub{color:var(--ink-soft);font-size:12.5px;margin-top:2px;}
+.ir3-acts{display:flex;gap:8px;flex-wrap:wrap;}
+.ir3-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0;}
+.ir3-tile{background:var(--paper);border:1px solid var(--line);border-left:4px solid var(--forest);border-radius:10px;padding:10px 12px;}
+.ir3-tile span{display:block;font-size:11px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.04em;}
+.ir3-tile b{display:block;font-size:24px;color:var(--ink);margin-top:2px;}
+.ir3-tile.warn{border-left-color:var(--warn);} .ir3-tile.bad{border-left-color:var(--danger);}
+.ir3-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 12px;}
+.ir3-seg{display:inline-flex;background:var(--sand);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap;}
+.ir3-seg button{border:0;background:transparent;color:var(--ink-soft);padding:7px 12px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;min-height:34px;}
+.ir3-seg button.on{background:var(--paper);color:var(--forest);box-shadow:0 1px 2px rgba(0,0,0,.12);}
+.ir3-filters select,.ir3-filters input{min-height:36px;}
+.ir3-muted{color:var(--ink-soft);}
+.ir3-tw{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--paper);}
+.ir3-t{width:100%;border-collapse:collapse;font-size:13px;}
+.ir3-t th{position:sticky;top:0;background:var(--paper);text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-soft);padding:10px;border-bottom:1px solid var(--line);white-space:nowrap;}
+.ir3-t td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top;color:var(--ink);}
+.ir3-t tbody tr{cursor:pointer;} .ir3-t tbody tr:hover{background:rgba(31,58,46,.06);}
+.ir3-t tbody tr:last-child td{border-bottom:0;}
 .irr-sec{font-weight:700;margin-top:12px;}
 .irr-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
 .irr-acts button{min-height:40px;}
@@ -3706,7 +3728,7 @@ async function submitOneWorker_(){
     /* IRRIGATION: ONE batch call for every selected bed. The server builds one shared zone operation from the whole list, so the beds
        never collide with each other (IRRIGATION_ZONE_BUSY) and the flow is checked once for the true bed count. */
     try{
-      const r=await irrRuntimeCall_('start-sessions',Object.assign({ bedIds:ids, assignments:[{ activity:d.activity, workerIds:[d.workerId] }], scheduledDate:d.date }, ackP), 330000);   /* batch can run long on Apps Script (cap ~6 min); 180 s cut it off while it was still working */
+      const r=await irrRuntimeCall_('start-sessions',Object.assign({ bedIds:ids, assignments:[{ activity:d.activity, workerIds:[d.workerId] }], scheduledDate:d.date }, ackP), 180000);
       out.created=[...new Set((r.created||[]).map(c=>String((c&&c.bedId)||c)))];
       out.adv=out.adv.concat(advisoriesOf_(r));
       out.skipped=[...new Set((r.skipped||[]).map(s=>String((s&&s.bedId)||s)))];
@@ -3726,16 +3748,6 @@ async function submitOneWorker_(){
   d.zoneBeds=out.failed.filter(zoneOvAsk).map(f=>f.bedId); zoneOvDone('ow',out.failed);
   d.result=out; d.busy=false;
   busyShow('Assigned – refreshing…');
-  if(timedOut){
-    /* The server may still be finishing after our wait ran out. Re-read the board a few times before calling any bed unconfirmed. */
-    busyShow('Checking the server…');
-    for(let k=0;k<10;k++){   /* up to ~2.5 min: the server finished 9 beds about 2-3 min after the browser gave up */
-      try{ await loadToday(); }catch(_){}
-      const seen=new Set(irrOpen_().map(s=>s.bedId));
-      if(ids.every(id=>seen.has(id)||hadBeds.has(id))) break;
-      if(k<9) await new Promise(res=>setTimeout(res,15000));
-    }
-  }
   try{ await loadToday(); }catch(_){} finally{ busyHide(); }
   if(timedOut){
     const now=new Set(irrOpen_().map(s=>s.bedId));
@@ -8690,8 +8702,9 @@ function ir2SeasonHtml_(){
   }
 }
 function ir2Kpi_(){
-  const issues=IR2_D.filter(d=>d.issues.length).length, unrev=IR2_D.filter(d=>d.status==='UNREVIEWED').length;
-  return `<div class="irr-kpi"><div><span>Issues &amp; outliers</span><b>${issues}</b></div><div><span>Unreviewed runs</span><b>${unrev}</b></div><div><span>Runs (60 days)</span><b>${IR2_D.length}</b></div></div>`;
+  const issues=IR2_D.filter(d=>d.issues.length).length, unrev=IR2_D.filter(d=>d.status==='UNREVIEWED').length, over=IR2_D.filter(d=>d.w&&d.w.overrun).length;
+  const tile=(label,val,tone)=>`<div class="ir3-tile${tone?' '+tone:''}"><span>${label}</span><b>${val}</b></div>`;
+  return `<div class="ir3-kpis">${tile('Runs (60 days)',IR2_D.length,'')}${tile('Unreviewed',unrev,unrev?'warn':'')}${tile('Issues &amp; outliers',issues,issues?'warn':'')}${tile('Overruns past cutoff',over,over?'bad':'')}</div>`;
 }
 function ir2View_(){
   const q=String(IR2.q||'').trim().toLowerCase();
@@ -8705,17 +8718,37 @@ function ir2View_(){
     return true;
   });
 }
+/* Gallons basis: a profile budget is the authorized plan, never a measured amount. Legacy rows (saved before basis tracking) show as Recorded. */
+function ir3Basis_(r){
+  const b=String(r.Gallons_Basis||'').trim().toUpperCase();
+  if(b==='PROFILE_BUDGET') return {label:'Budget',cls:'chip-neutral',note:'authorized profile budget, not measured'};
+  if(b==='WORKER_ADJUSTED') return {label:'Adjusted',cls:'chip-warn',note:'worker amount that differs from the budget (reason on file)'};
+  if(b==='WORKER_ENTERED_NO_BUDGET') return {label:'No budget',cls:'chip-warn',note:'bed had no authorized budget; worker amount kept with reason'};
+  if(b==='MANAGER_ENTERED') return {label:'Manager',cls:'chip-neutral',note:'entered by a manager'};
+  if(b==='UNRECORDED') return {label:'Unrecorded',cls:'chip-warn',note:'closed with no gallons figure'};
+  return {label:'Recorded',cls:'chip-neutral',note:'saved before basis tracking'};
+}
+function ir3Applied_(d){
+  const r=d.r, b=String(r.Gallons_Basis||'').trim().toUpperCase();
+  if(b==='PROFILE_BUDGET') return '<span class="ir3-muted">Not measured</span>';
+  const a=(r.Actual_Gallons_Applied!==''&&r.Actual_Gallons_Applied!=null&&isFinite(Number(r.Actual_Gallons_Applied)))?Number(r.Actual_Gallons_Applied):d.gal;
+  return (a!=null&&isFinite(a))?`<b>${esc(ir2N(a,1))} gal</b>`:'<span class="ir3-muted">—</span>';
+}
 function ir2RowHtml_(d){
-  const r=d.r, id=esc(r.Activity_Log_ID||''), canVerify=d.status!=='VERIFIED';
-  const rec=(d.w&&d.w.hyd!=null)?ir2N(d.w.hyd,2)+' min water · '+(d.act.min!=null?d.act.min+' min labor':'—'):(d.act.min!=null?d.act.min+' min'+(d.act.basis==='end-start'?' (End − Start)':''):'—');
+  const r=d.r, id=esc(r.Activity_Log_ID||''), canVerify=d.status!=='VERIFIED', bs=ir3Basis_(r);
+  const overrun=!!(d.w&&d.w.overrun)||String(r.Gallons_Deviation||'')==='OVERRUN_PAST_CUTOFF';
+  const hasBud=r.Budgeted_Gallons!==''&&r.Budgeted_Gallons!=null&&isFinite(Number(r.Budgeted_Gallons));
+  const bud=hasBud?`<b>${esc(ir2N(r.Budgeted_Gallons,1))} gal</b>`:'<span class="ir3-muted">no budget</span>';
   return `<tr onclick="irrOpen_('${id}')">
     <td><b>${esc(r.Bed_ID||'')}</b><div class="sub">${esc(d.zone||'zone not on file')}</div></td>
     <td>${esc(r.Cohort_ID||'')}<div class="sub">${esc(r.Crop_Name||r.Crop_ID||'')}</div></td>
     <td>${esc(r.Worker_Name||r.Worker_ID||'')}</td>
     <td>${esc(ir2When(r.Start_Time))}</td>
-    <td>${d.gal!=null?esc(ir2N(d.gal,1))+' gal':'—'}</td>
-    <td>${esc(rec)}</td>
-    <td><span class="chip ${IR2_STATUS_CHIP[d.status]}">${esc(IR2_STATUS_LABEL[d.status])}</span>${d.issues.length?`<div class="sub">⚑ ${d.issues.length} issue${d.issues.length>1?'s':''}</div>`:''}</td>
+    <td>${bud}</td>
+    <td>${ir3Applied_(d)}<div><span class="chip ${bs.cls}" title="${esc(bs.note)}">${esc(bs.label)}</span></div></td>
+    <td>${(d.w&&d.w.hyd!=null)?esc(ir2N(d.w.hyd,1))+' min':'<span class="ir3-muted">—</span>'}</td>
+    <td>${d.act.min!=null?esc(d.act.min)+' min':'<span class="ir3-muted">—</span>'}</td>
+    <td><span class="chip ${IR2_STATUS_CHIP[d.status]}">${esc(IR2_STATUS_LABEL[d.status])}</span>${overrun?'<div><span class="chip" style="background:var(--danger);color:#fff;">Overrun</span></div>':''}${d.issues.length?`<div class="sub">⚑ ${d.issues.length} issue${d.issues.length>1?'s':''}</div>`:''}</td>
     <td style="white-space:nowrap;">${canVerify?`<button class="dc-mini" ${IR2.busy?'disabled':''} onclick="event.stopPropagation();irrReview_('${id}','VERIFY')">Verify</button> `:''}<button class="dc-mini" onclick="event.stopPropagation();irrOpen_('${id}')">Inspect</button></td>
   </tr>`;
 }
@@ -8723,7 +8756,7 @@ function ir2TableHtml_(){
   if(!IR2.loaded&&IR2.busy) return '<div class="note">Loading irrigation runs…</div>';
   const v=ir2View_();
   if(!v.length) return `<div class="note">${IR2_D.length?'No runs match these filters.':'No irrigation runs in the last 60 days.'}</div>`;
-  return `<div class="irr-tw"><table class="irr-t"><thead><tr><th>Bed / zone</th><th>Cohort / crop</th><th>Worker</th><th>When</th><th>Gallons applied</th><th>Recorded minutes</th><th>Status</th><th></th></tr></thead><tbody>${v.map(ir2RowHtml_).join('')}</tbody></table></div>`;
+  return `<div class="ir3-tw"><table class="ir3-t"><thead><tr><th>Bed</th><th>Cohort / crop</th><th>Worker</th><th>Started</th><th>Budget</th><th>Applied</th><th>Water min</th><th>Labor min</th><th>Status</th><th></th></tr></thead><tbody>${v.map(ir2RowHtml_).join('')}</tbody></table></div>`;
 }
 /* Repaints only the table, so typing in the search box never loses focus. */
 function ir2Paint_(){ const el=document.getElementById('irr-table'); if(el) el.innerHTML=ir2TableHtml_(); }
@@ -8760,17 +8793,11 @@ function ir2DrawerHtml_(id){
   </aside>`;
 }
 function irrReviewModal(){
-  const hd=`<div class="irr-hd"><h2>Irrigation runs (ACT_031)</h2><button class="btn btn-outline" ${IR2.busy?'disabled':''} onclick="ir2Load(true)">${IR2.busy?'Loading…':'↻ Reload'}</button><button onclick="closeModal()">Close</button></div>`;
+  const hd=`<div class="ir3-top"><div><h2>Irrigation runs</h2><div class="sub">ACT_031 · last 60 days · manager review</div></div><div class="ir3-acts"><button class="btn btn-outline" ${IR2.busy?'disabled':''} onclick="ir2Load(true)">${IR2.busy?'Loading…':'↻ Reload'}</button><button class="btn btn-outline" onclick="closeModal()">Close</button></div></div>`;
   if(!zoneOvCan()) return hd+'<div class="note">Manager or founder access is required to review irrigation runs.</div>';
   const err=IR2.err?`<div class="banner">${esc(IR2.err)}</div>`:'';
-  const filters=`<div class="irr-filters">
-    <select aria-label="Zone" onchange="IR2.fZone=this.value;ir2Paint_()"><option value="">All zones</option>${IR2_ZONES.map(z=>`<option value="${z}" ${IR2.fZone===z?'selected':''}>${z}</option>`).join('')}</select>
-    <select aria-label="Status" onchange="IR2.fStatus=this.value;ir2Paint_()">
-      <option value="ALL" ${IR2.fStatus==='ALL'?'selected':''}>All runs</option>
-      <option value="ISSUES" ${IR2.fStatus==='ISSUES'?'selected':''}>Issues &amp; outliers</option>
-      <option value="UNREVIEWED" ${IR2.fStatus==='UNREVIEWED'?'selected':''}>Unreviewed</option>
-      <option value="VERIFIED" ${IR2.fStatus==='VERIFIED'?'selected':''}>Verified</option></select>
-    <input type="search" placeholder="Search bed, cohort, crop or worker" value="${esc(IR2.q)}" oninput="IR2.q=this.value;ir2Paint_()"></div>`;
+  const seg=[['ALL','All runs'],['ISSUES','Issues &amp; outliers'],['UNREVIEWED','Unreviewed'],['VERIFIED','Verified']];
+  const filters=`<div class="ir3-filters"><div class="ir3-seg" role="tablist">${seg.map(([k,l])=>`<button type="button" role="tab" aria-selected="${IR2.fStatus===k}" class="${IR2.fStatus===k?'on':''}" onclick="IR2.fStatus='${k}';ir2Redraw_()">${l}</button>`).join('')}</div><select aria-label="Zone" onchange="IR2.fZone=this.value;ir2Paint_()"><option value="">All zones</option>${IR2_ZONES.map(z=>`<option value="${z}" ${IR2.fZone===z?'selected':''}>${z}</option>`).join('')}</select><input type="search" placeholder="Search bed, cohort, crop or worker" value="${esc(IR2.q)}" oninput="IR2.q=this.value;ir2Paint_()"></div>`;
   const drawer=IR2.open?ir2DrawerHtml_(IR2.open):'';
   return hd+err+ir2SeasonHtml_()+ir2Kpi_()+filters+`<div id="irr-table">${ir2TableHtml_()}</div>`+drawer;
 }
