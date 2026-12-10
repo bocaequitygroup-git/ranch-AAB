@@ -3706,7 +3706,7 @@ async function submitOneWorker_(){
     /* IRRIGATION: ONE batch call for every selected bed. The server builds one shared zone operation from the whole list, so the beds
        never collide with each other (IRRIGATION_ZONE_BUSY) and the flow is checked once for the true bed count. */
     try{
-      const r=await irrRuntimeCall_('start-sessions',Object.assign({ bedIds:ids, assignments:[{ activity:d.activity, workerIds:[d.workerId] }], scheduledDate:d.date }, ackP), 180000);
+      const r=await irrRuntimeCall_('start-sessions',Object.assign({ bedIds:ids, assignments:[{ activity:d.activity, workerIds:[d.workerId] }], scheduledDate:d.date }, ackP), 330000);   /* batch can run long on Apps Script (cap ~6 min); 180 s cut it off while it was still working */
       out.created=[...new Set((r.created||[]).map(c=>String((c&&c.bedId)||c)))];
       out.adv=out.adv.concat(advisoriesOf_(r));
       out.skipped=[...new Set((r.skipped||[]).map(s=>String((s&&s.bedId)||s)))];
@@ -3726,6 +3726,16 @@ async function submitOneWorker_(){
   d.zoneBeds=out.failed.filter(zoneOvAsk).map(f=>f.bedId); zoneOvDone('ow',out.failed);
   d.result=out; d.busy=false;
   busyShow('Assigned – refreshing…');
+  if(timedOut){
+    /* The server may still be finishing after our wait ran out. Re-read the board a few times before calling any bed unconfirmed. */
+    busyShow('Checking the server…');
+    for(let k=0;k<10;k++){   /* up to ~2.5 min: the server finished 9 beds about 2-3 min after the browser gave up */
+      try{ await loadToday(); }catch(_){}
+      const seen=new Set(irrOpen_().map(s=>s.bedId));
+      if(ids.every(id=>seen.has(id)||hadBeds.has(id))) break;
+      if(k<9) await new Promise(res=>setTimeout(res,15000));
+    }
+  }
   try{ await loadToday(); }catch(_){} finally{ busyHide(); }
   if(timedOut){
     const now=new Set(irrOpen_().map(s=>s.bedId));
