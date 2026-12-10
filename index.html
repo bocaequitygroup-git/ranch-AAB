@@ -732,6 +732,11 @@ button.vp-busy-btn:disabled{opacity:.82;}
 .irr-drawer .dv-big{padding:12px 22px;font-size:15px;}
 .irr-drawer .irr-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
 @media (max-width:900px){.irr-drawer .dv-grid2,.irr-drawer .dv-grid3{grid-template-columns:1fr;}}
+.overlay.irr-split{justify-content:flex-start;align-items:center;padding-left:2vw;padding-right:0;}
+.irr-split .sheet.irr-board{width:44vw;max-width:44vw;max-height:94vh;margin:0;}
+.ir-detail-pane{position:fixed;top:0;right:0;bottom:0;width:min(58vw,1200px);min-width:420px;overflow:auto;background:var(--surface);box-shadow:-18px 0 50px rgba(0,0,0,.25);z-index:70;}
+.irr-board .irr-drawer{position:static;transform:none;width:100%;max-height:none;overflow:visible;border-radius:0;box-shadow:none;}
+@media (max-width:1000px){.irr-split .sheet.irr-board{width:96vw;max-width:96vw;}.ir-detail-pane{width:100vw;min-width:0;}}
 .irr-sec{font-weight:700;margin-top:12px;}
 .irr-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
 .irr-acts button{min-height:40px;}
@@ -3214,7 +3219,8 @@ function modalHTMLBase(){
   else if(ui.modal==='activity-profile') inner=activityProfileModal();
   else if(ui.modal==='one-worker') inner=oneWorkerModal();
   else if(ui.modal==='irr-review') inner=irrReviewModal();
-  return `<div class="overlay" onclick="ovBackdropClick(this,event)"><div class="sheet${ui.modal==='queue'||ui.modal==='team'||ui.modal==='urgent'||ui.modal==='phassign'||ui.modal==='new-activity'||ui.modal==='activity-profile'||ui.modal==='one-worker'?' wide':(ui.modal==='irr-review'?' wide irr-board':((ui.modal==='dispatch'&&!ui.modalDraft.fixedActivity))?' xwide':'')}">${inner}</div></div>`;
+  const irrSplit=ui.modal==='irr-review'&&!!IR2.open;
+  return `<div class="overlay${irrSplit?' irr-split':''}" onclick="ovBackdropClick(this,event)"><div class="sheet${ui.modal==='queue'||ui.modal==='team'||ui.modal==='urgent'||ui.modal==='phassign'||ui.modal==='new-activity'||ui.modal==='activity-profile'||ui.modal==='one-worker'?' wide':(ui.modal==='irr-review'?' wide irr-board':((ui.modal==='dispatch'&&!ui.modalDraft.fixedActivity))?' xwide':'')}">${inner}</div></div>`+(irrSplit?ir2DetailPane_():'');
 }
 /* Activity catalog — LIVE from ACTIVITY_REFERENCE (get-manager-today-view -> activityCatalog).
  * Groups come from Activity_Domain; only rows a manager can dispatch as a worker session are sent
@@ -8881,6 +8887,9 @@ function ir2DrawerHtml_(id){
   const foot=`<footer class="dv-foot"><div class="dv-info">✓ Verifying confirms the work record is acceptable. It does not mean the planned amount was used.</div><div class="dv-actions">${canCheck?`<button class="btn-inspect" ${busy?'disabled':''} onclick="irrReview_('${lid}','CHECK')">Mark checked</button>`:''}${d.outlierOpen?`<button class="btn-inspect" ${busy?'disabled':''} onclick="irrClearOutlier_('${lid}')">Clear outlier flag</button>`:''}${canVerify?`<button class="btn-verify dv-big" ${busy?'disabled':''} onclick="irrReview_('${lid}','VERIFY')">Verify run</button>`:''}</div></footer>`;
   return `<aside class="irr-drawer" role="dialog" aria-label="Irrigation run detail">${head}${strip}${tabBar}<div class="dv-body">${body}</div>${foot}</aside>`;
 }
+function ir2DetailPane_(){
+  return IR2.open?`<div class="ir-detail-pane irr-board">${ir2DrawerHtml_(IR2.open)}</div>`:'';
+}
 function irrReviewModal(){
   const sl=(IR2.budget&&IR2.budget.seasonId)?`Season ${IR2.budget.seasonId}${IR2.budget.version?' · '+IR2.budget.version:''}`:'Last 60 days';
   const hd=`<header class="modal-header"><div class="header-icon" aria-hidden="true">💧</div><div><h2>Irrigation Runs (ACT_031)</h2><p>${esc(sl)} · manager review</p></div><div class="header-actions"><button class="btn-reload" ${IR2.busy?'disabled':''} onclick="ir2Load(true)">${IR2.busy?'Loading…':'↻ Reload'}</button><button class="close-icon" onclick="closeModal()" aria-label="Close">✕</button></div></header>`;
@@ -8889,8 +8898,7 @@ function irrReviewModal(){
   const opt=(k,l)=>`<option value="${k}" ${IR2.fStatus===k?'selected':''}>${l}</option>`;
   const toolbar=`<section class="filter-toolbar"><select aria-label="Zone" onchange="IR2.fZone=this.value;ir2Paint_()"><option value="">All Zones</option>${IR2_ZONES.map(z=>`<option value="${z}" ${IR2.fZone===z?'selected':''}>${z}</option>`).join('')}</select><select aria-label="Run status" onchange="IR2.fStatus=this.value;ir2Paint_()">${opt('ALL','All Runs')}${opt('ISSUES','Issues &amp; outliers')}${opt('UNREVIEWED','Unreviewed')}${opt('VERIFIED','Verified')}</select><input type="search" aria-label="Search runs" placeholder="Search bed, cohort, crop or worker..." value="${esc(IR2.q)}" oninput="IR2.q=this.value;ir2Paint_()"></section>`;
   const ft=`<footer class="modal-footer"><span>Select a row to view irrigation run details.</span><button class="primary-button" onclick="closeModal()">Close</button></footer>`;
-  const drawer=IR2.open?ir2DrawerHtml_(IR2.open):'';
-  return hd+err+ir2SeasonHtml_()+ir2Kpi_()+toolbar+`<div class="table-container" id="irr-table">${ir2TableHtml_()}</div>`+ft+drawer;
+  return hd+err+ir2SeasonHtml_()+ir2Kpi_()+toolbar+`<div class="table-container" id="irr-table">${ir2TableHtml_()}</div>`+ft;
 }
 function urgentModal(){
   const r=urg.res, canCreate=r&&r.dryRun&&r.ok&&r.summary&&r.summary.placed>0&&!urg.done&&(!r.summary.outOfWindow||urg.confirmOut);
