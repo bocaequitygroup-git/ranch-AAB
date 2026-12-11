@@ -6511,6 +6511,14 @@ function irrAuthLines_(r){
   });
   return out;
 }
+/* Operating-mode class from the row's own fields. A missing Operating_Mode is NOT proof of a legacy run: a run with timer data is 'mode-missing'. */
+function irrModeClass_(r){
+  if(r.operatingMode==='MODE_A') return 'timer';
+  if(r.operatingMode==='MODE_B') return 'individual';
+  if(r.operatingMode) return 'other';
+  const timer=!!(r.waterFlowStatus||r.waterFlowStartedAt||r.authorizedCutoffAt);
+  return timer?'mode-missing':'legacy';
+}
 const IRR_WF_=[
   ['all','All',()=>true],
   ['notStarted','Water not started',r=>r.sessionStatus!=='COMPLETED'&&!!r.operatingMode&&r.waterFlowStatus==='NOT_STARTED'],
@@ -6520,7 +6528,8 @@ const IRR_WF_=[
   ['confirmed','Closure confirmed (equipment)',r=>r.closureVerification==='INDEPENDENTLY_VERIFIED'],
   ['awaiting','Closure outstanding',r=>!!r.closureOutstanding],
   ['overrun','Overrun',r=>!!r.overrunFlag],
-  ['legacy','Legacy (no water timer)',r=>!r.operatingMode],
+  ['modeMissing','Mode not recorded (timer data present)',r=>irrModeClass_(r)==='mode-missing'],
+  ['legacy','Legacy (no water timer)',r=>irrModeClass_(r)==='legacy'],
   ['completed','Completed',r=>r.sessionStatus==='COMPLETED']
 ];
 async function irrWaterLoad(){
@@ -6534,7 +6543,7 @@ const irrWName_=id=>{ const w=(irr.workers||[]).find(x=>x.id===id); return w?(w.
 const irrWT_=iso=>{ if(!iso) return '—'; const t=Date.parse(iso); return isNaN(t)?'—':new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}); };
 const irrWN_=v=>(v===''||v==null||isNaN(Number(v)))?'—':String(Math.round(Number(v)*10)/10);
 function irrWaterLabel_(r){
-  if(!r.operatingMode) return 'Legacy run · no water timer';
+  if(!r.operatingMode) return irrModeClass_(r)==='mode-missing'?'Operating mode not recorded · timer data present':'Legacy run · no water timer';
   if(r.waterFlowStatus==='CLOSED') return r.closureVerification==='INDEPENDENTLY_VERIFIED'?'Closure confirmed (equipment)':'Closure reported by worker';
   if(r.sessionStatus==='COMPLETED') return 'Completed';
   if(r.waterFlowStatus==='NOT_STARTED') return 'Water not started';
@@ -6546,7 +6555,7 @@ function irrWaterLabel_(r){
 const IRR_WDIR_TXT_ = { PAUSE_REQUESTED:'Pause ordered', RESUME_AUTHORIZED:'Resume authorized', STOP_REQUESTED:'Stop ordered' };
 function irrWdirControlsHtml_(r){
   const sid=String(r.sessionId||'').replace(/[^A-Za-z0-9_-]/g,'');
-  if(!sid||!r.operatingMode||r.sessionStatus==='COMPLETED'||r.physicalClosureConfirmedAt) return '';
+  if(!sid||(!r.operatingMode&&irrModeClass_(r)==='legacy')||r.sessionStatus==='COMPLETED'||r.physicalClosureConfirmedAt) return '';
   const wf=String(r.waterFlowStatus||'').trim().toUpperCase();
   const d=String(r.directiveState||'').trim().toUpperCase();
   const pending=!!IRR_WDIR_TXT_[d]&&(wf==='FLOWING'||wf==='PAUSED');
@@ -6619,19 +6628,23 @@ function irrWaterMonitorHTML(){
   const cur=IRR_WF_.find(f=>f[0]===irr.wFilter)||IRR_WF_[0];
   const chips=IRR_WF_.map(([k,l,fn])=>`<button class="btn btn-outline" style="width:auto;margin:0 6px 6px 0;${irr.wFilter===k?'font-weight:800;':''}" onclick="irrWaterFilter('${k}')">${esc(l)} (${rows.filter(fn).length})</button>`).join('');
   const list=rows.filter(cur[2]);
+  const unsafe=rows.filter(r=>String(r.waterFlowStatus||'').toUpperCase()==='FLOWING'&&r.cutoffOverdue&&!r.physicalClosureConfirmedAt);
+  const safeBanner=unsafe.length?`<div class="cal-align bad"><b>Water still flowing past the authorized cutoff with no physical closure recorded.</b><div class="qsub">${unsafe.map(r=>esc(r.bedId)+' on '+esc(ir2ZoneOf_(r.bedId)||'zone not mapped')).join(' · ')}. Check the valve physically. The monitor does not release zones or mark runs complete; closure is confirmed only by the worker or equipment.</div></div>`:'';
   const rowHtml=r=>{
     const closed=!!r.physicalClosureConfirmedAt;
     const indep=r.closureVerification==='INDEPENDENTLY_VERIFIED';
     const closeTxt=!closed?'':(indep?`Closure confirmed by equipment ${irrWT_(r.physicalClosureConfirmedAt)}`:`Closure reported by worker ${irrWT_(r.physicalClosureConfirmedAt)} (not sensor-verified)`);
     return `<div class="card" style="margin:6px 0;${r.cutoffOverdue?'border-left:6px solid #B3261E;':''}">
-    <div><b>${esc(r.bedId||'')}</b> · ${esc(irrWName_(r.workerId))} · ${esc(r.operatingMode==='MODE_B'?'Individual-bed run (legacy)':(r.operatingMode==='MODE_A'?'Irrigation run':'Legacy run'))}</div>
+    <div><b>${esc(r.bedId||'')}</b> · ${esc(irrWName_(r.workerId))} · ${esc(r.operatingMode==='MODE_B'?'Individual-bed run (legacy)':(r.operatingMode==='MODE_A'?'Irrigation run':(irrModeClass_(r)==='mode-missing'?'Operating mode not recorded':'Legacy run')))}</div>
     <div class="qsub"><b>${esc(irrWaterLabel_(r))}</b>${r.cutoffOverdue?' · <span style="color:#B3261E;font-weight:700">cutoff passed</span>':''}${r.overrunFlag?' · overrun '+esc(irrWN_(r.overrunSeconds))+' s':''} · activity ${esc(String(r.sessionStatus||'').toLowerCase())}</div>
     <div class="qsub">Labor ${esc(irrWN_(r.workerLaborMinutes))} min (worker activity) · Hydraulic ${esc(irrWN_(r.hydraulicRuntimeMinutes))} min (water flow)</div>
     <div class="qsub">Water started ${esc(irrWT_(r.waterFlowStartedAt))} · authorized cutoff ${esc(irrWT_(r.authorizedCutoffAt))}</div>
+    <div class="qsub">Authorized runtime ${esc(r.authorizedRuntimeMinutes!=null?irrWN_(r.authorizedRuntimeMinutes)+' min':'not returned by server')} · Actual hydraulic ${esc(irrWN_(r.hydraulicRuntimeMinutes))} min · Overrun ${esc(r.overrunFlag?irrWN_(r.overrunSeconds)+' s':'none')} · Cutoff method ${esc(r.cutoffMethod||r.cutoffCommandType||'not returned')} · Closure ${esc(r.closureVerification||'none recorded')}</div>
     ${closed?`<div class="qsub">${esc(closeTxt)}</div>`:''}
     ${irrWdirControlsHtml_(r)}
   </div>`;};
   return `<div class="cal-align" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;"><span><b>${irr.wdash.overdueCutoffs||0} cutoff(s) passed · ${irr.wdash.outstandingClosures||0} closure(s) outstanding</b> · last 14 days${irr.wbusy?' · updating…':''}</span><button class="btn btn-outline" style="width:auto;margin:0" ${irr.wbusy?'disabled':''} onclick="irrWaterLoad()">Refresh</button></div>
+    ${safeBanner}
     <div style="margin:8px 0;">${chips}</div>
     <div class="cal-note">Closure times are reported by the worker unless marked equipment-confirmed; no flow meter is connected yet, so gallons and continued flow are not measured. Authorized minutes are not in this response. Inspection results are saved in the activity notes.</div>
     ${list.length?list.map(rowHtml).join(''):'<div class="card">No irrigation runs match this filter in the last 14 days.</div>'}`;
@@ -8586,7 +8599,7 @@ function mgrRefreshBtn_(){
 function mgrTopbar_(brand, sub, extra){
   const cur=mgrCurrent_();
   const nav=[['ranch','Ranch Layout','goRanch()'],['board','Daily Board','goBoard()'],['review','Manager review','goManagerReview()'],
-    ...(zoneOvCan()?[['irr','Irrigation runs','openIrrReview()']]:[]),...(hydCanSee_()?[['hyd','Hydraulic approval','openHyd()']]:[]),...(bfCan_()?[['bf','Bed flow','openBedFlow()']]:[]),
+    ...(zoneOvCan()?[['irr','Irrigation runs','openIrrReview()'],['water','Water monitor','openWaterMonitor()']]:[]),...(hydCanSee_()?[['hyd','Hydraulic approval','openHyd()']]:[]),...(bfCan_()?[['bf','Bed flow','openBedFlow()']]:[]),
     ['planning','Season Planning','goPlanning()'],['operation','Operation Planner',"goPlanning();setPMode('operation')"],
     ['team','Team','openTeam()'],['labor','Labor hours','openLabor()']];
   const btns=nav.map(function(x){
@@ -8732,6 +8745,11 @@ async function ir2Load(force){
   }catch(e){ IR2.err=e.message||'Could not load irrigation runs.'; }
   IR2_D=ir2Derived_();
   IR2.busy=false; ir2Redraw_();
+}
+function openWaterMonitor(){
+  if(!zoneOvCan()){ toast('The water monitor is for managers and founders.'); return; }
+  goPlanning(); setPMode('irrigation'); irr.view='water';
+  if(!irr.wdash&&!irr.wbusy) irrWaterLoad(); else render();
 }
 function openIrrReview(){
   if(!zoneOvCan()){ toast('Irrigation runs are for managers and founders.'); return; }
