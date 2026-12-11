@@ -6553,16 +6553,25 @@ function irrWaterLabel_(r){
 /* ---- Manager water orders on the Water monitor (ACT_031). A tap is an ORDER only: the server records it, and the worker
    must physically operate the valve and confirm it on the worker app. Server: water-directive (IrrigationWaterDirectives.gs). ---- */
 const IRR_WDIR_TXT_ = { PAUSE_REQUESTED:'Pause ordered', RESUME_AUTHORIZED:'Resume authorized', STOP_REQUESTED:'Stop ordered' };
+/* Manager water orders. Offered only for an ELIGIBLE session: operating mode recorded (MODE_A), session still ACTIVE, no physical closure yet.
+ * Every control is an order: the run is never completed and no zone is released from this screen. Cancel is offered only when the water has explicitly not started. */
+function irrWdirEligible_(r){
+  return !!String(r.sessionId||'').trim() && r.operatingMode==='MODE_A' && String(r.sessionStatus||'').toUpperCase()==='ACTIVE' && !r.physicalClosureConfirmedAt;
+}
 function irrWdirControlsHtml_(r){
   const sid=String(r.sessionId||'').replace(/[^A-Za-z0-9_-]/g,'');
-  if(!sid||(!r.operatingMode&&irrModeClass_(r)==='legacy')||r.sessionStatus==='COMPLETED'||r.physicalClosureConfirmedAt) return '';
+  if(!sid||String(r.sessionStatus||'').toUpperCase()==='COMPLETED'||r.physicalClosureConfirmedAt) return '';
   const wf=String(r.waterFlowStatus||'').trim().toUpperCase();
   const d=String(r.directiveState||'').trim().toUpperCase();
   const pending=!!IRR_WDIR_TXT_[d]&&(wf==='FLOWING'||wf==='PAUSED');
   const badge=pending?`<div class="qsub" style="color:#8A5A00;font-weight:700;">\u23f3 ${esc(IRR_WDIR_TXT_[d])}${r.directiveReason?': '+esc(r.directiveReason):''} \u00b7 waiting for the worker to confirm at the valve</div>`:'';
+  if(!irrWdirEligible_(r)){
+    const why=!r.operatingMode?'operating mode not recorded':'session not active';
+    return `${badge}<div class="qsub" style="color:var(--ink-soft);">Manager water controls unavailable: ${why}. The worker confirms valve actions on the worker app.</div>`;
+  }
   const btn=(dir,label,danger,disabled)=>`<button class="btn btn-outline" style="width:auto;margin:4px 6px 0 0;${danger?'color:#B3261E;border-color:#B3261E;':''}" ${disabled?'disabled':''} onclick="irrWdirOpen('${sid}','${dir}')">${esc(label)}</button>`;
   let btns='';
-  if(wf===''||wf==='NOT_STARTED') btns+=btn('CANCEL','Cancel water',false,false);
+  if(wf==='NOT_STARTED'&&!r.waterFlowStartedAt) btns+=btn('CANCEL','Cancel water',false,false);
   if(wf==='FLOWING') btns+=btn('PAUSE','Pause water',false,pending)+btn('STOP','Stop water',true,false);
   if(wf==='PAUSED') btns+=btn('RESUME','Resume water',false,pending)+btn('STOP','Stop water',true,false);
   if(!btns) return badge;
@@ -6589,7 +6598,7 @@ function irrWdirOpen(sid,dir){
     <p class="hint" style="margin:0 0 10px;">${esc(H[dir]||'')}</p>
     <label style="display:block;font-weight:600;">Reason (required, the worker sees it)</label>
     <input id="irrWdirReason" class="input" maxlength="300" autocomplete="off" placeholder="e.g. pump pressure alarm, leak at lateral, rain" style="width:100%;margin-top:4px;">
-    ${dir==='CANCEL'?'':`<label style="display:flex;gap:8px;align-items:flex-start;margin-top:10px;"><input type="checkbox" id="irrWdirAtValve" style="margin-top:3px;"><span>I am at the valve and physically did it myself. Leave unticked to send the order to the worker.</span></label>`}
+    
     <div id="irrWdirErr" role="alert" style="color:#B3261E;margin-top:8px;min-height:1em;"></div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
       <button class="btn btn-outline" style="width:auto;" id="irrWdirNo">Close</button>
@@ -6603,8 +6612,7 @@ function irrWdirOpen(sid,dir){
     const reason=String(ov.querySelector('#irrWdirReason').value||'').trim();
     const err=ov.querySelector('#irrWdirErr');
     if(reason.length<3){ err.textContent='Enter the reason first (at least 3 characters).'; return; }
-    const cb=ov.querySelector('#irrWdirAtValve');
-    const atValve=!!(cb&&cb.checked);
+    const atValve=false; /* orders only: this screen never records a valve closure as physically done by the manager */
     const go=ov.querySelector('#irrWdirGo'); go.disabled=true; go.textContent='Sending\u2026'; err.textContent='';
     try{
       const res=await apiCall('water-directive',{sessionId:sid,directive:dir,reason:reason,atValve:atValve},45000);
@@ -6960,6 +6968,7 @@ function irdProfileRefreshNote_(p){
 }
 function irdHTML(){ if(!ird.loaded&&!IRRR.map) irdLoad(); return '<div class="ird">'+hydStrip_()+(ird.step===2?irdStep2_():irdStep1_())+'</div>'; }
 function irrScreen(){
+  if(irr.view==='water'||irr.view==='dispatch') irr.view='month';
   if(!irr.data&&!irr.busy&&!irr.error) irrLoad();
   const shell=inner=>`<div class="cal"><div class="cal-top"><h2>Irrigation calendar</h2><button class="btn btn-outline" style="width:auto;margin:0" onclick="goBoard()">Close</button></div>${inner}</div>`;
   if(irr.busy&&!irr.data) return shell('<div class="card">Loading irrigation calendar…</div>');
@@ -6987,7 +6996,7 @@ function irrScreen(){
   const cats={}; items.forEach(x=>{ const c=irrCat(x.cropId).cat; cats[c]=(cats[c]||0)+1; });
   const dc={}; Object.keys(IRR_ST).forEach(k=>dc[k]=0); dayItems.forEach(x=>{ const w=irrWorst(x); dc[w]=(dc[w]||0)+1; });
   const navBar=`<div class="cal-nav"><button onclick="irrNav(-1)" aria-label="Previous month">‹</button><div class="ttl"><b onclick="mpToggle('irr','${irr.month}')" style="cursor:pointer;" title="Pick a month">${mname} \u25BE</b><span>${items.length} irrigation${items.length===1?'':'s'} scheduled${irr.busy?' · updating…':''}</span></div><button onclick="irrNav(1)" aria-label="Next month">›</button><button onclick="mpToggle('irr','${irr.month}')">Month \u25BE</button><button onclick="irrGoToday()">Today</button></div>${mpPanel('irr',irr.month)}
-  <div class="irr-tabs seg"><button class="${irr.view==='month'?'active':''}" onclick="irrSetView('month')">Calendar month</button><button class="${irr.view==='matrix'?'active':''}" onclick="irrSetView('matrix')">Bed matrix</button><button class="${irr.view==='water'?'active':''}" onclick="irrSetView('water')">Water monitor</button><button class="${irr.view==='dispatch'?'active':''}" onclick="irrSetView('dispatch')">Dispatch</button></div>`;
+  <div class="irr-tabs seg"><button class="${irr.view==='month'?'active':''}" onclick="irrSetView('month')">Calendar month</button><button class="${irr.view==='matrix'?'active':''}" onclick="irrSetView('matrix')">Bed matrix</button></div>`;
   const common=`<div class="cal-cards">${cards}</div>${empty}${ns}${etBan}${wnHTML}`;
   const sideBody=irr.day?dayBody:`<div class="irr-side-empty"><b>No date selected</b><span>Select a date on the calendar to open its irrigation workload here: zone valve reservations, shared water volumes, each cohort's beds, workers and assignment controls.</span></div>`;
   if(month){
@@ -8599,7 +8608,7 @@ function mgrRefreshBtn_(){
 function mgrTopbar_(brand, sub, extra){
   const cur=mgrCurrent_();
   const nav=[['ranch','Ranch Layout','goRanch()'],['board','Daily Board','goBoard()'],['review','Manager review','goManagerReview()'],
-    ...(zoneOvCan()?[['irr','Irrigation runs','openIrrReview()'],['water','Water monitor','openWaterMonitor()']]:[]),...(hydCanSee_()?[['hyd','Hydraulic approval','openHyd()']]:[]),...(bfCan_()?[['bf','Bed flow','openBedFlow()']]:[]),
+    ...(zoneOvCan()?[['irr','Irrigation runs','openIrrReview()']]:[]),...(hydCanSee_()?[['hyd','Hydraulic approval','openHyd()']]:[]),...(bfCan_()?[['bf','Bed flow','openBedFlow()']]:[]),
     ['planning','Season Planning','goPlanning()'],['operation','Operation Planner',"goPlanning();setPMode('operation')"],
     ['team','Team','openTeam()'],['labor','Labor hours','openLabor()']];
   const btns=nav.map(function(x){
@@ -8745,11 +8754,6 @@ async function ir2Load(force){
   }catch(e){ IR2.err=e.message||'Could not load irrigation runs.'; }
   IR2_D=ir2Derived_();
   IR2.busy=false; ir2Redraw_();
-}
-function openWaterMonitor(){
-  if(!zoneOvCan()){ toast('The water monitor is for managers and founders.'); return; }
-  goPlanning(); setPMode('irrigation'); irr.view='water';
-  if(!irr.wdash&&!irr.wbusy) irrWaterLoad(); else render();
 }
 function openIrrReview(){
   if(!zoneOvCan()){ toast('Irrigation runs are for managers and founders.'); return; }
