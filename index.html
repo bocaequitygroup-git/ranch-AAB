@@ -1115,7 +1115,8 @@ function irrProfBox_(bedId){
   const p=irrProfOf_(bedId); if(!p||IRRP.setupNeeded) return '';
   if(p.state==='NO_COHORT') return `<div class="note" style="margin:6px 12px;">\ud83d\udca7 Irrigation profile: no active crop on this bed, so there is no water requirement.</div>`;
   const id=String(bedId||''), btn=`<button class="btn btn-outline" style="width:auto;margin:6px 0 0;padding:4px 12px" ${IRRP.refreshing?'disabled':''} onclick="irrProfRefresh(['${esc(id)}'])">${IRRP.refreshing?'Recalculating\u2026':'Recalculate'}</button>`;
-  const stateChip={READY:['Current','chip-ok'],STALE:['Outdated','chip-warn'],BLOCKED:['Missing data','chip-warn'],NONE:['Not calculated','chip-neutral']}[p.state]||[p.state,'chip-neutral'];
+  const dryLock=p.state==='BLOCKED'&&RL_LOCK_RE.test(String(p.message||''));
+  const stateChip=dryLock?['DRY-DOWN LOCK','chip-warn']:({READY:['Current','chip-ok'],STALE:['Outdated','chip-warn'],BLOCKED:['Missing data','chip-warn'],NONE:['Not calculated','chip-neutral']}[p.state]||[p.state,'chip-neutral']);
   const head=`<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><b>\ud83d\udca7 Irrigation profile</b><span class="chip ${stateChip[1]}">${esc(stateChip[0])}</span>${p.cohortId?`<span class="chip chip-neutral">${esc(p.cohortId)}</span>`:''}</div>`;
   const z=(IRRP.zones||{})[String(p.zoneId||'').toUpperCase()]||null;
   const fields=irrProfFields_({budgetGal:p.budgetGal,runtimeMin:p.runtimeMin,gpm:p.gpm,gpmSource:p.gpmSource,zoneId:p.zoneId,valve:irrZoneValveTxt_(p.zoneId),rule:p.rule,calcFor:p.calcFor});
@@ -2823,7 +2824,7 @@ function gateIsoMinus(iso,n){
 }
 function gatePropagationInfo(b){
   const pc=gatePlannedCrop(b);
-  if(!pc) return [{ label:'Propagation', note:'No crop is assigned or planned for this bed yet, so there is no propagation to show.' }];
+  if(!pc) return [{ label:'Propagation', note:'No next cohort queued for this bed, so there is no propagation to show.' }];
   const cm=(typeof CROP_MASTER!=='undefined'?CROP_MASTER:[]).find(c=>c.id===pc.id||(pc.name&&c.name===pc.name));
   const name=(cm&&cm.name)||pc.name||pc.id;
   if(!cm) return [{ label:'Propagation', note:name+': not in the crop reference, so its propagation path is unknown.' }];
@@ -2872,6 +2873,8 @@ function gateModel(b){
   if(ph) src=(ph.steps||[]).map(x=>Object.assign({},x));
   else src=cat.filter(a=>a.postHarvestSequence>0).sort((x,y)=>x.postHarvestSequence-y.postHarvestSequence)
         .map(a=>({name:a.name,status:released?'COMPLETE':'PENDING',gate:'',domain:a.domain}));
+  /* One checklist row per step name. The workbook's ACTIVITY_REFERENCE can list the same activity more than once; keep the completed copy if any. */
+  src=src.filter((x,i,a)=>{ const first=a.findIndex(y=>y.name===x.name); if(first===i) return true; const best=a.find(y=>y.name===x.name&&y.status==='COMPLETE'); return best===x; });
   const rows=src.map((x,i)=>{
     const m=meta(x.name), seq=m.postHarvestSequence||0, mine=sess.filter(q=>q.activity===x.name);
     const done=x.status==='COMPLETE', w=x.work||null;
