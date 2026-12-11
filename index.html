@@ -286,6 +286,24 @@ body{margin:0;background:var(--sand);color:var(--ink);font-family:'Archivo',syst
 .irr-mx thead th{position:sticky;top:0;background:var(--paper);z-index:2;font-weight:700;}
 .irr-mx th.b{position:sticky;left:0;z-index:1;background:var(--paper);text-align:left;white-space:nowrap;padding:3px 8px;border-left:4px solid var(--k);min-width:150px;}
 .irr-mx thead th.b{z-index:3;}
+.mx-wrap{overflow:auto;max-height:70vh;border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:10px;}
+.mx-tbl{border-collapse:separate;border-spacing:5px;font-size:11px;}
+.mx-tbl th,.mx-tbl td{padding:0;vertical-align:middle;}
+.mx-tbl thead th{position:sticky;top:0;z-index:2;background:var(--paper);}
+.mx-bedh{position:sticky;left:0;z-index:3;background:var(--paper);text-align:left;font-size:11px;font-weight:800;color:var(--ink-soft);min-width:170px;padding:0 4px;}
+.mx-dh{min-width:52px;text-align:center;color:var(--ink-soft);font-weight:800;}
+.mx-dh .w{display:block;font-size:9.5px;font-weight:700;letter-spacing:.03em;padding-bottom:2px;}
+.mx-dh .d{display:inline-flex;width:24px;height:24px;border-radius:50%;align-items:center;justify-content:center;font-size:12px;color:var(--ink);}
+.mx-dh .d.today{background:var(--forest);color:#fff;}
+.mx-dh .d.sel{box-shadow:0 0 0 2px var(--forest);}
+.mx-bed{position:sticky;left:0;z-index:1;background:var(--paper);text-align:left;min-width:170px;padding:7px 10px;border:1px solid var(--line);border-left:5px solid var(--k);border-radius:10px;white-space:nowrap;font-size:12.5px;font-weight:800;color:var(--ink);}
+.mx-bed span{display:block;font-size:11px;font-weight:600;color:var(--ink-soft);}
+.mx-cell{width:52px;height:44px;border-radius:9px;border:1px solid var(--line);background:transparent;font-family:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0;}
+.mx-cell.empty{border-style:dashed;}
+.mx-cell.has{background:color-mix(in srgb,var(--c) 18%,var(--paper));border:1.5px solid var(--c);cursor:pointer;color:var(--ink);}
+.mx-cell.has:hover{box-shadow:0 0 0 2px var(--c) inset;}
+.mx-cell .t{font-size:10.5px;font-weight:800;line-height:1.1;}
+
 .irr-mx th.tod{background:var(--forest);color:#fff;}
 .irr-dot{width:18px;height:18px;border-radius:5px;border:0;background:var(--c);cursor:pointer;padding:0;display:block;margin:0 auto;}
 .irr-dot:focus-visible,.cal-cell:focus-visible{outline:2px solid var(--forest);outline-offset:1px;}
@@ -4873,7 +4891,7 @@ function lbCsv(){
 const PLAN_TABS=[
   {k:'calendar',label:'Production Calendar',views:[['calendar','Production calendars'],['irrigation','Irrigation calendar']]},
   {k:'infra',label:'Infrastructure & Crop Groups',views:[['infra','Block layout'],['rotation','Rotation editor'],['cropref','Crop profile'],['addcrop','Add crop']]},
-  {k:'ofo',label:'Open Field Operation',views:[['operation','Schedule editor'],['newactivity','Add new activity']]},
+  {k:'ofo',label:'Operation Planner',views:[['operation','Schedule editor'],['newactivity','Activity reference']]},
   {k:'plan',label:'Bed Planting Plan',views:[['smart','Smart allocation'],['plan','Bed layout'],['sheet','Bed plan sheet']]},
   {k:'cohorts',label:'Cohorts',views:[['cohorts','Cohort production'],['assigncohort','Assign cohorts'],['exec','Planting execution'],['harvest','Harvest']]},
   {k:'beds',label:'Bed Status Board',views:[['bedboard','Bed status']]},
@@ -6427,11 +6445,15 @@ function irrMatrixHTML(items,dim,t){
   items.forEach(it=>it.beds.forEach(b=>{ const r=rows[b.bedId]=rows[b.bedId]||{bed:b.bedId,crop:it.cropName,id:it.cropId,cells:{}}; const o=r.cells[it.date];
     if(!o||rank.indexOf(b.status)<rank.indexOf(o.status)) r.cells[it.date]={status:b.status,worker:b.workerName,depth:it.depthInches}; }));
   const list=Object.values(rows).sort((a,b)=>bbBedCmp(a.bed,b.bed)); if(!list.length) return '<div class="card">No irrigation is scheduled this month.</div>';
+  const [y,m]=irr.month.split('-').map(Number);
   const days=Array.from({length:dim},(_,i)=>i+1), iso=n=>`${irr.month}-${String(n).padStart(2,'0')}`;
-  const head=`<tr><th class="b" style="--k:transparent">Bed · crop</th>${days.map(n=>`<th class="${iso(n)===t?'tod':''}">${n}</th>`).join('')}</tr>`;
-  const body=list.map(r=>`<tr><th class="b" style="--k:${irrCat(r.id).color}">${esc(r.bed)} <span style="font-weight:500;color:var(--ink-soft)">${esc(r.crop)}</span></th>${days.map(n=>{ const c=r.cells[iso(n)];
-    return `<td>${c?`<button class="irr-dot" style="--c:${IRR_ST[c.status][1]}" onclick="irrPickDay('${iso(n)}')" aria-label="${esc(r.bed+' '+iso(n)+' '+IRR_ST[c.status][0])}" title="${esc(r.bed+' · '+IRR_ST[c.status][0]+(c.worker?' · '+c.worker:'')+(c.depth!=null?' · '+c.depth+' in':''))}"></button>`:''}</td>`; }).join('')}</tr>`).join('');
-  return `<div class="irr-mx"><table><thead>${head}</thead><tbody>${body}</tbody></table></div><div class="qsub" style="margin:6px 0 0">One row per bed, one column per day. Dot colour is the status. The bar on the left of each bed is the crop group. Tap a dot to open that day.</div>`;
+  const dow=n=>['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(Date.UTC(y,m-1,n)).getUTCDay()];
+  const head=`<tr><th class="mx-bedh">Bed · crop</th>${days.map(n=>`<th class="mx-dh"><span class="w">${dow(n)}</span><span class="d ${iso(n)===t?'today':''} ${iso(n)===irr.day?'sel':''}">${n}</span></th>`).join('')}</tr>`;
+  const body=list.map(r=>`<tr><th class="mx-bed" style="--k:${irrCat(r.id).color}">${esc(r.bed)}<span>${esc(r.crop||'')}</span></th>${days.map(n=>{ const c=r.cells[iso(n)];
+    if(!c) return `<td><div class="mx-cell empty"></div></td>`;
+    const st=IRR_ST[c.status]||['Scheduled','#6B6B5E'];
+    return `<td><button class="mx-cell has" style="--c:${st[1]}" onclick="irrPickDay('${iso(n)}')" aria-label="${esc(r.bed+' '+iso(n)+' '+st[0])}" title="${esc(r.bed+' · '+st[0]+(c.worker?' · '+c.worker:'')+(c.depth!=null?' · '+c.depth+' in':''))}"><span class="t">${c.depth!=null?esc(c.depth)+' in':esc(st[0])}</span></button></td>`; }).join('')}</tr>`).join('');
+  return `<div class="mx-wrap"><table class="mx-tbl"><thead>${head}</thead><tbody>${body}</tbody></table></div><div class="cal-note">One row per bed, one column per day. Each tile shows the watering depth in its status colour. Tap a tile to open that day below.</div>`;
 }
 function irrToggleDayW(id){ const a=irr.dayWorkers, i=a.indexOf(id); if(i<0) a.push(id); else a.splice(i,1); render(); }
 async function irrAssignAll(){
@@ -8122,7 +8144,9 @@ function newActivityModal(){
   const cropsAll=(typeof CROP_MASTER!=='undefined'?CROP_MASTER:[]).filter(c=>String(c.cycleClass||'').toLowerCase()!=='cover').slice().sort((a,b)=>String(a.name).localeCompare(String(b.name)));
   const q=(na.cropQ||'').trim().toLowerCase(), cropsShown=cropsAll.filter(c=>!q||(c.name+' '+c.id).toLowerCase().includes(q)||d.crops.includes(c.id));
   const idNote=na.st==='estimated'?`<div class="note" style="margin:4px 0 0;color:var(--warn);">${esc(na.note)}</div>`:(na.note?`<div class="note" style="margin:4px 0 0;color:var(--danger);">${esc(na.note)}</div>`:'');
-  return `<h2 style="font-size:16px;margin:0 0 4px;">Add New Activity</h2>
+  return `<div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-soft);">Operation Planner · Activity reference</div>
+  <h2 style="font-size:16px;margin:2px 0 4px;">Add activity definition</h2>
+  <div class="note" style="margin:0 0 6px;">Creates a new activity definition in ACTIVITY_REFERENCE. It does not schedule any work; to place an activity on a date, use the Schedule editor.</div>
   <div class="note" style="margin:0 0 6px;">Follows the ACTIVITY_REFERENCE tab column by column; the small grey names are the tab's column headers. Pick from the lists wherever there is one.</div>
   ${d.err?`<div class="error">${esc(d.err)}</div>`:''}
   ${h3('Identity')}
@@ -8583,7 +8607,7 @@ const ZT_={ error:'', hist:[], hLoaded:false, hLoading:false, hErr:'', hStatus:'
 /* ================= SHARED MANAGER TOP BAR =================
    One menu for every manager screen (Ranch Layout, Daily Board, Season Planning, Operation Planner, Labor hours) so no screen is
    missing a destination. The current screen is highlighted. */
-function mgrCurrent_(){ return ui.screen==='planning' ? (ui.pMode==='operation'?'operation':(ui.pMode==='bedboard'&&bb.sec==='review'?'review':'planning')) : ui.screen; }
+function mgrCurrent_(){ return ui.screen==='planning' ? ((ui.pMode==='operation'||ui.pMode==='newactivity')?'operation':(ui.pMode==='bedboard'&&bb.sec==='review'?'review':'planning')) : ui.screen; }
 /* Manager review: ordinary activity oversight only = checks, verifications and multi-worker approvals from the review board.
  * Finished ACT_013 sessions still show in Activity history. */
 function rvCount_(){ const d=rb.data; return (!IS_DEMO&&!rb.hide&&d)?((d.toCheck||[]).length+(d.toVerify||[]).length+rbCrewList(d).length):0; }
