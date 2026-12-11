@@ -627,6 +627,12 @@ button.vp-busy-btn:disabled{opacity:.82;}
 .rl-mk{font-size:10.5px;font-weight:700;padding:2px 5px;border:1px dashed var(--ink-soft);border-radius:5px;color:var(--ink-soft);cursor:pointer;}
 .rl-inf-row{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--line);font-size:12px;}
 .rl-inf-row small{display:block;color:var(--ink-soft);font-size:11px;}
+/* Ranch layout: the app fills the window, so the layout and the bed panel each scroll on their own instead of the whole page. */
+#app:has(.rl-shell){height:100vh;height:100dvh;overflow:hidden;}
+#app:has(.rl-shell)>.wrap{flex:1 1 0;min-height:0;}
+.wrap:has(>.mapcol>.mapscroll>.rl-shell)>.mapcol{min-height:0;}
+.wrap:has(>.mapcol>.mapscroll>.rl-shell)>.panel{min-height:0;overflow-y:auto;}
+@media (max-width:760px){ #app:has(.rl-shell){height:auto;overflow:visible;} #app:has(.rl-shell)>.wrap{flex:1 0 auto;} .wrap:has(>.mapcol>.mapscroll>.rl-shell)>.panel{overflow-y:visible;} }
 @media (max-width:1100px){.rl-shell{grid-template-columns:1fr;}.rl-nav{position:static;}.rl-years{grid-template-columns:repeat(4,1fr);}}
 
 .ird-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0}.ird-bar .btn,.ird-bar select{width:auto;margin:0;min-height:40px}
