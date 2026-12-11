@@ -321,6 +321,26 @@ body{margin:0;background:var(--sand);color:var(--ink);font-family:'Archivo',syst
 .cal-align.warn{color:var(--ink-soft);}
 .cal-align .h{font-weight:700;margin-bottom:3px;} .cal-align .r{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--ink-soft);} .cal-align em{color:var(--danger);font-style:normal;font-weight:700;}
 .cal-align details{margin-top:6px;} .cal-align summary{cursor:pointer;font-weight:600;} .cal-align .i{margin-top:4px;font-size:12px;color:var(--ink-soft);}
+.cal:has(.irr-shell){max-width:1560px;}
+.irr-shell{display:grid;grid-template-columns:200px minmax(0,1fr) 340px;gap:14px;align-items:start;}
+.irr-nav{position:sticky;top:0;}
+.irr-nav-h{font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);margin:14px 0 6px;}
+.irr-nav-h:first-child{margin-top:0;}
+.irr-nav-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;font-size:12.5px;}
+.irr-nav-row.on{background:color-mix(in srgb,var(--forest) 12%,var(--paper));font-weight:700;}
+.irr-nav-row i{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none;}
+.irr-nav-row span{flex:1;min-width:0;}
+.irr-nav-row b{font-size:12px;}
+.irr-main{min-width:0;}
+.irr-side{position:sticky;top:0;max-height:calc(100vh - 32px);overflow-y:auto;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:12px 12px 16px;}
+.irr-side .cal-day-h{margin-top:0;}
+.irr-side-empty{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--ink-soft);padding:8px 4px;}
+.irr-side-empty b{color:var(--ink);font-size:15px;}
+.irr-bottom{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--paper);font-size:12.5px;}
+.irr-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;border:1px solid var(--line);background:var(--sand);}
+.irr-pill i{width:9px;height:9px;border-radius:50%;background:var(--c);}
+@media (max-width:1100px){.irr-shell{grid-template-columns:1fr;}.irr-nav{position:static;}.irr-side{position:static;max-height:none;}}
+
 .na-col{font-weight:600;font-size:10.5px;color:var(--ink-soft);opacity:.8;margin-left:4px;font-family:ui-monospace,Menlo,Consolas,monospace;}
 .cal-flag{margin-top:6px;font-size:12px;line-height:1.35;padding:5px 8px;border-radius:7px;color:var(--ink);background:color-mix(in srgb,var(--f) 14%,transparent);border-left:3px solid var(--f);}
 .cal-flag b{color:var(--f);text-transform:uppercase;font-size:10.5px;letter-spacing:.04em;margin-right:4px;}
@@ -6949,12 +6969,31 @@ function irrScreen(){
   const wnHTML=wn.length?`<details class="cal-align warn"><summary><b>${wn.length} setup warning${wn.length===1?'':'s'}</b> (zones, flow rates, bed areas, Kc, shared valves)</summary>${wn.slice(0,60).map(w=>`<div class="irr-wn">${w.cohortId?esc(w.cohortId)+': ':''}${esc(w.message)}</div>`).join('')}${wn.length>60?'<div class="irr-wn">…</div>':''}</details>`:'';
   const empty=!d.activeCohorts?`<div class="cal-insight">${d.demo?'Irrigation needs the live workbook.':'No cohort has a verified planting yet. A cohort\'s irrigation calendar switches on as soon as its planting is verified.'}</div>`:'';
   const leg=Object.values(IRR_ST).map(([l,c])=>`<span><i style="background:${c}"></i>${l}</span>`).join('');
-  return shell(`<div class="cal-cards">${cards}</div>${empty}${ns}${etBan}${wnHTML}<div class="cal-legend" style="margin-bottom:10px">${leg}</div>
-  <div class="cal-nav"><button onclick="irrNav(-1)" aria-label="Previous month">‹</button><div class="ttl"><b onclick="mpToggle('irr','${irr.month}')" style="cursor:pointer;" title="Pick a month">${mname} \u25BE</b><span>${items.length} irrigation${items.length===1?'':'s'} scheduled${irr.busy?' · updating…':''}</span></div><button onclick="irrNav(1)" aria-label="Next month">›</button><button onclick="mpToggle('irr','${irr.month}')">Month \u25BE</button><button onclick="irrGoToday()">Today</button></div>${mpPanel('irr',irr.month)}
-  <div class="irr-tabs seg"><button class="${irr.view==='month'?'active':''}" onclick="irrSetView('month')">Calendar month</button><button class="${irr.view==='matrix'?'active':''}" onclick="irrSetView('matrix')">Bed matrix</button><button class="${irr.view==='water'?'active':''}" onclick="irrSetView('water')">Water monitor</button><button class="${irr.view==='dispatch'?'active':''}" onclick="irrSetView('dispatch')">Dispatch</button></div>
+  const month=irr.view==='month';
+  const mc={}; Object.keys(IRR_ST).forEach(k=>mc[k]=0); items.forEach(x=>{ const w=irrWorst(x); mc[w]=(mc[w]||0)+1; });
+  const cats={}; items.forEach(x=>{ const c=irrCat(x.cropId).cat; cats[c]=(cats[c]||0)+1; });
+  const dc={}; Object.keys(IRR_ST).forEach(k=>dc[k]=0); dayItems.forEach(x=>{ const w=irrWorst(x); dc[w]=(dc[w]||0)+1; });
+  const navBar=`<div class="cal-nav"><button onclick="irrNav(-1)" aria-label="Previous month">‹</button><div class="ttl"><b onclick="mpToggle('irr','${irr.month}')" style="cursor:pointer;" title="Pick a month">${mname} \u25BE</b><span>${items.length} irrigation${items.length===1?'':'s'} scheduled${irr.busy?' · updating…':''}</span></div><button onclick="irrNav(1)" aria-label="Next month">›</button><button onclick="mpToggle('irr','${irr.month}')">Month \u25BE</button><button onclick="irrGoToday()">Today</button></div>${mpPanel('irr',irr.month)}
+  <div class="irr-tabs seg"><button class="${irr.view==='month'?'active':''}" onclick="irrSetView('month')">Calendar month</button><button class="${irr.view==='matrix'?'active':''}" onclick="irrSetView('matrix')">Bed matrix</button><button class="${irr.view==='water'?'active':''}" onclick="irrSetView('water')">Water monitor</button><button class="${irr.view==='dispatch'?'active':''}" onclick="irrSetView('dispatch')">Dispatch</button></div>`;
+  const common=`<div class="cal-cards">${cards}</div>${empty}${ns}${etBan}${wnHTML}`;
+  const sideBody=irr.day?dayBody:`<div class="irr-side-empty"><b>No date selected</b><span>Select a date on the calendar to open its irrigation workload here: zone valve reservations, shared water volumes, each cohort's beds, workers and assignment controls.</span></div>`;
+  if(month){
+    const statusRows=Object.entries(IRR_ST).map(([k,[l,c]])=>`<div class="irr-nav-row"><i style="background:${c}"></i><span>${l}</span><b>${mc[k]||0}</b></div>`).join('');
+    const catRows=Object.keys(cats).sort().map(c=>`<div class="irr-nav-row"><i style="background:${IRR_CAT[c]||'#6B6B5E'}"></i><span>${esc(c)}</span><b>${cats[c]}</b></div>`).join('')||'<div class="irr-nav-row"><span>No crops this month</span></div>';
+    const nav=`<aside class="irr-nav"><div class="irr-nav-h">Production calendars</div><div class="irr-nav-row on"><span>Irrigation calendar</span></div><div class="irr-nav-h">Irrigation status · month</div>${statusRows}<div class="irr-nav-h">Crop groups · month</div>${catRows}</aside>`;
+    const dayStatus=irr.day?(dayItems.length?Object.entries(IRR_ST).filter(([k])=>dc[k]).map(([k,[l,c]])=>`<span class="irr-pill" style="--c:${c}"><i></i>${l} <b>${dc[k]}</b></span>`).join(''):'<span class="irr-pill">No irrigation this day</span>'):'<span class="irr-pill">Select a date to see its status</span>';
+    const bottom=`<div class="irr-bottom"><b>${irr.day?esc(calLong(irr.day)):'Selected day'}</b>${dayStatus}</div>`;
+    return shell(`${common}
+  <div class="irr-shell">${nav}<section class="irr-main">${navBar}<div class="cal-grid">${cells}</div></section><aside class="irr-side">${sideBody}</aside></div>
+  ${bottom}
+    <div class="cal-note">Schedule starts on each cohort's verified planting date and repeats at its IRRIGATION_PROFILE frequency until harvest (dry-down rules applied). Frequencies are fixed; each watering's depth follows the ET entered in IRRIGATION_ET_DAILY, shown as gallons and valve minutes. Assigning starts Irrigation tasks for the chosen beds and workers.</div>`);
+  }
+  const leg2=Object.values(IRR_ST).map(([l,c])=>`<span><i style="background:${c}"></i>${l}</span>`).join('');
+  return shell(`${common}<div class="cal-legend" style="margin-bottom:10px">${leg2}</div>
+  ${navBar}
   <div class="irr-key">${Array.from(new Set(items.map(x=>irrCat(x.cropId).cat))).sort().map(c=>`<span><i style="background:${IRR_CAT[c]||'#6B6B5E'}"></i>${esc(c)}</span>`).join('')}</div>
   ${irr.view==='dispatch'?irdHTML():irr.view==='water'?irrWaterMonitorHTML():(irr.view==='matrix'?irrMatrixHTML(items,dim,t):`<div class="cal-grid">${cells}</div>`)}${irr.view==='water'||irr.view==='dispatch'?'':dayBody}
-  <div class="cal-note">Schedule starts on each cohort's verified planting date and repeats at its IRRIGATION_PROFILE frequency until harvest (dry-down rules applied). Frequencies are fixed; each watering's depth follows the ET entered in IRRIGATION_ET_DAILY, shown as gallons and valve minutes. Assigning starts Irrigation tasks for the chosen beds and workers.</div>`);
+    <div class="cal-note">Schedule starts on each cohort's verified planting date and repeats at its IRRIGATION_PROFILE frequency until harvest (dry-down rules applied). Frequencies are fixed; each watering's depth follows the ET entered in IRRIGATION_ET_DAILY, shown as gallons and valve minutes. Assigning starts Irrigation tasks for the chosen beds and workers.</div>`);
 }
 
 /* ============================== MANAGER SHELL: SIX TABS ==============================
