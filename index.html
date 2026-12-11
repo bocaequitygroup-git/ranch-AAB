@@ -1926,7 +1926,7 @@ function render(){ const sh0=$('.sheet'), st=(sh0&&!ui.resetScroll)?sh0.scrollTo
  * plus 11 separate Zone 5 registry markers (not counted). Each block is an 11 x 5 INDEXING grid only; it is not a claim about
  * physical rows, bed lengths, coordinates or pipe routes. Cell colours come from the same bedView()/bedState() the Daily Board uses. */
 const RL_BLOCKS=[['B1',1,'Succession / high-frequency crops'],['B2',2,'African / supplemental greens'],['B3',3,'Roots / brassicas / alliums'],['B4',4,'Perennials / specialty crops']];
-const RL_INFRA=[['Seven irrigation zones','Independent hydraulic overlay. Bed membership is not drawn here.'],['11 Zone 5 markers','Separate physical registry layer (shown above, outside the 220 count).'],['Farm access roads','Surveyed road alignment. Not drawn.'],['Main water supply','Verified pipe routing. Not drawn.'],['Pump and reservoir','Actual surveyed position. Not drawn.'],['Packhouse','50\u2032 \u00d7 80\u2032 footprint; site position to be confirmed.'],['Drainage and wastewater','Independent engineering / environmental layer. Not drawn.']];
+const RL_INFRA=[['11 Zone 5 markers','Separate physical registry layer (shown above, outside the 220 count).'],['Farm access roads','Surveyed road alignment. Not drawn.'],['Main water supply','Verified pipe routing. Not drawn.'],['Pump and reservoir','Actual surveyed position. Not drawn.'],['Packhouse','50\u2032 \u00d7 80\u2032 footprint; site position to be confirmed.'],['Drainage and wastewater','Independent engineering / environmental layer. Not drawn.']];
 function rlS(){ return ui.rl||(ui.rl={block:'ALL',sel:null,infra:true}); }
 function goRanch(){ ui.screen='ranch'; render(); }
 function rlBlock(k){ const R=rlS(); R.block=k; R.sel=null; ui.selectedBed=null; render(); }
@@ -1960,6 +1960,8 @@ function rlCell(c,x,y,w,h,full,onclick){
   if(full&&occ) t+=`<text x="${x+w/2}" y="${y+27}" text-anchor="middle" font-size="10" font-weight="800" style="fill:${tc}">${esc(v.cohortId)}</text><text x="${x+w/2}" y="${y+38}" text-anchor="middle" font-size="8.5" font-weight="600" style="fill:${tc}">${esc(String(v.cropName||'').slice(0,12))}</text><text x="${x+w/2}" y="${y+48}" text-anchor="middle" font-size="6.5" font-weight="700" style="fill:${tc}" opacity=".85">${esc(String(v.currentStage||v.cohortStatus||'').replace(/_/g,' '))}</text>`;
   else if(full&&v) t+=`<text x="${x+w/2}" y="${y+33}" text-anchor="middle" font-size="7.5" font-weight="700" style="fill:${tc}" opacity=".8">${esc(bedState(v).replace(/_/g,' '))}</text>`;
   const sel=ui.selectedBed&&ui.selectedBed===c.real;
+  const lk=rlLockout(c);
+  if(lk&&c.real){ t+=`<circle cx="${x+w-7}" cy="${y+7}" r="4.5" fill="#B3261E" stroke="#fff" stroke-width="1"><title>${esc('Irrigation lock: '+lk)}</title></circle>`; if(full) t+=`<text x="${x+w/2}" y="${y+h-6}" text-anchor="middle" font-size="6.5" font-weight="800" style="fill:#fff;paint-order:stroke;stroke:#B3261E;stroke-width:2px">DRY-DOWN / NO IRRIG</text>`; }
   return `<g ${onclick?`style="cursor:pointer" onclick="${onclick}"`:''}><title>${esc(tip)}</title><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${full?6:3}" ${f?`fill="${f}"`:'style="fill:none;stroke:var(--line);stroke-dasharray:3 2"'} ${sel?'stroke="#1F3A2E" stroke-width="2.5"':(f?'stroke="rgba(0,0,0,.12)"':'')}></rect>${t}</g>`;
 }
 /* One block as an 11-column x 5-row indexing grid (positions 01-55, left to right, top to bottom). */
@@ -1990,20 +1992,73 @@ function rlCohorts(cells){
 function rlSelCard(cells){
   const R=rlS(), c=cells.find(x=>x.real&&x.real===R.sel); if(!c) return '';
   const v=c.v||{}, st=bedState(v).replace(/_/g,' ').toLowerCase(), kv=(a,b)=>`<tr><td style="color:var(--ink-soft)">${a}</td><td>${esc(b||'\u2014')}</td></tr>`;
-  return `<div class="rl-card"><h3>Bed ${esc(c.id)}</h3><table class="rl-tbl">${kv('Status',st)}${kv('Cohort',v.cohortId)}${kv('Crop',v.cropName)}${kv('Stage',String(v.currentStage||v.cohortStatus||'').replace(/_/g,' '))}${kv('Planted',v.plantingDate)}${kv('Harvest window',v.harvestWindow)}</table><div style="margin-top:8px;display:flex;gap:8px;"><button class="btn btn-primary" style="width:auto;margin:0" onclick="rlOpenBed('${esc(c.real)}')">Open in Daily Board</button><button class="btn btn-outline" style="width:auto;margin:0" onclick="rlPick('${esc(c.real)}')">Close</button></div></div>`;
+  return `<div class="rl-card"><h3>Bed ${esc(c.id)}</h3><table class="rl-tbl">${kv('Status',st)}${kv('Cohort',v.cohortId)}${kv('Crop',v.cropName)}${kv('Stage',String(v.currentStage||v.cohortStatus||'').replace(/_/g,' '))}${kv('Planted',v.plantingDate)}${kv('Harvest window',v.harvestWindow)}${kv('Irrigation lock',rlLockout(c)||'none flagged by the server')}</table><div style="margin-top:8px;display:flex;gap:8px;"><button class="btn btn-primary" style="width:auto;margin:0" onclick="rlOpenBed('${esc(c.real)}')">Open in Daily Board</button><button class="btn btn-outline" style="width:auto;margin:0" onclick="rlPick('${esc(c.real)}')">Close</button></div></div>`;
+}
+/* ---- Irrigation zones (IRR-Z01..Z07), live run state, lockout flags, Zone 5 non-production markers. ---- */
+const RL_ZONES=[
+  {id:'IRR-Z01',valve:'VB-B1-N',blk:'B1',lo:1,hi:15},
+  {id:'IRR-Z02',valve:'VB-B1-S',blk:'B1',lo:16,hi:55},
+  {id:'IRR-Z03',valve:'VB-B2-W',blk:'B2',lo:1,hi:55},
+  {id:'IRR-Z04',valve:'VB-B3-N',blk:'B3',lo:1,hi:11},
+  {id:'IRR-Z05',valve:'VB-B3-S',blk:'B3',lo:12,hi:55},
+  {id:'IRR-Z06',valve:'VB-B4-W',blk:'B4',lo:1,hi:55},
+  {id:'IRR-Z07',valve:'VB-Z5-W',blk:'Z5',lo:1,hi:11,np:true}
+];
+const RL_LIVE={at:0,busy:false,runs:null,runErr:''};
+const RL_LOCK_RE=/dry[\s-]?down|lockout|curing|stop irrig|no irrig/i;
+/* Read-only refresh of the data this layout shows: bed irrigation profiles, readiness, and water run rows. Throttled to once a minute. */
+function rlWarm(){
+  if(ui.screen!=='ranch'||RL_LIVE.busy||Date.now()-RL_LIVE.at<60000) return;
+  RL_LIVE.busy=true; RL_LIVE.at=Date.now();
+  Promise.allSettled([
+    (typeof irrProfLoad_==='function')?irrProfLoad_():null,
+    (typeof irrReadyLoad_==='function')?irrReadyLoad_(true):null,
+    apiCall('get-irrigation-water-dashboard',{sinceDays:14},60000)
+      .then(r=>{ RL_LIVE.runs=(r&&r.rows)||[]; RL_LIVE.runErr=''; })
+      .catch(e=>{ RL_LIVE.runErr=(e&&e.message)||'Could not load run status'; })
+  ]).then(()=>{ RL_LIVE.busy=false; if(ui.screen==='ranch') render(); });
+}
+/* Live state of a zone from the water monitor rows (matched to zone by bed). Zone 7 is non-production and never runs under ACT_031. */
+function rlZoneRun(zone){
+  if(zone==='IRR-Z07') return ['EXCLUDED','Excluded from ACT_031'];
+  if(!RL_LIVE.runs) return RL_LIVE.runErr?['UNKNOWN','Run status unavailable']:['LOADING','Loading run status…'];
+  const rows=RL_LIVE.runs.filter(r=>ir2ZoneOf_(r.bedId)===zone && r.sessionStatus!=='COMPLETED');
+  if(rows.some(r=>r.waterFlowStatus==='FLOWING')) return ['ACTIVE','ACTIVE RUN'];
+  if(rows.some(r=>r.waterFlowStatus==='NOT_STARTED')) return ['ASSIGNED','ASSIGNED · water not started'];
+  return ['IDLE','IDLE'];
+}
+/* Irrigation lock for a growing bed, only when the server's own profile or readiness answer names a dry-down, curing or stop-irrigation reason. Returns the reason or ''. */
+function rlLockout(c){
+  if(!c||!c.v||!c.v.cohortId) return '';
+  const id=String(c.real||c.id).toUpperCase();
+  const p=(typeof irrProfOf_==='function')?irrProfOf_(id):null;
+  const rr=(typeof IRRR!=='undefined'&&IRRR.map)?IRRR.map[id]:null;
+  const texts=[(p&&p.state==='BLOCKED')?p.message:'', (rr&&!rr.zoneVerified)?rr.reason:''].filter(Boolean).map(String);
+  return texts.find(t=>RL_LOCK_RE.test(t))||'';
+}
+function rlZonesHTML(){
+  const pad=n=>String(n).padStart(2,'0');
+  const head=`<div class="rl-note" style="margin:6px 0 2px;"><b>Irrigation zones IRR-Z01 to IRR-Z07</b> · independent hydraulic overlay. Membership is the planned zone mapping (Planned_Zone_ID), not a physical layout.</div>`;
+  const cards=RL_ZONES.map(z=>{
+    const n=z.hi-z.lo+1, span=z.blk+'-'+pad(z.lo)+'\u2013'+z.blk+'-'+pad(z.hi);
+    const [k,lab]=rlZoneRun(z.id), cls=k==='ACTIVE'?'chip-ok':(k==='ASSIGNED'?'chip-warn':'chip-neutral');
+    const meta=z.np?`${n} non-production markers · excluded from ACT_031 · scope pending / not installed`:`${n} beds · planned mapping only; commissioning status not shown here`;
+    return `<div style="border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:6px 0;"><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;"><b>${z.id}</b><span class="rl-chip">${esc(z.valve)}</span><span class="chip ${cls}">${esc(lab)}</span></div><div class="rl-note" style="margin:4px 0 0;">${esc(span)} · ${esc(meta)}</div></div>`;
+  }).join('');
+  return head+cards;
 }
 function rlZ5HTML(){
-  const z=rlZ5(), s=rlStats(z); let svg='';
-  z.forEach((c,i)=>{ const cx=40+i*80, f=rlFill(c.v), tc=f&&DARK_FILLS.includes(f)?'#fff':'#1B1B18';
-    svg+=`<g ${c.real?`style="cursor:pointer" onclick="selectBed('${esc(c.real)}')"`:''}><title>${esc(c.id+(c.v&&c.v.cohortId?' \u00b7 '+c.v.cohortId+' \u00b7 '+(c.v.cropName||''):''))}</title><circle cx="${cx}" cy="30" r="20" ${f?`fill="${f}" stroke="rgba(0,0,0,.2)"`:'style="fill:none;stroke:var(--line);stroke-dasharray:3 2"'}/><text x="${cx}" y="34" text-anchor="middle" font-size="10" font-weight="800" style="fill:${f?tc:'var(--ink-soft)'}">${String(c.n).padStart(2,'0')}</text></g>`; });
-  return `<div class="rl-card"><h3>Zone 5 registry markers \u00b7 11 separate markers</h3><div class="rl-note">A separate physical registry layer. These are not part of B1\u2013B4 and are excluded from the 220 production-bed count.</div><div class="rl-svg"><svg viewBox="0 0 900 60" xmlns="http://www.w3.org/2000/svg">${svg}</svg></div>${s.NONE===11?'<div class="rl-note">No Zone 5 records are loaded yet; markers are shown as empty outlines.</div>':rlChips(s)}</div>`;
+  const z=rlZ5(), occ=z.filter(c=>c.v&&c.v.cohortId).length;
+  let svg='';
+  z.forEach((c,i)=>{ const cx=40+i*80;
+    svg+=`<g><title>${esc(c.id+' · non-production marker · excluded from ACT_031')}</title><circle cx="${cx}" cy="30" r="20" style="fill:var(--sand);stroke:var(--ink-soft);stroke-dasharray:3 2"/><text x="${cx}" y="34" text-anchor="middle" font-size="10" font-weight="800" style="fill:var(--ink-soft)">${String(c.n).padStart(2,'0')}</text></g>`; });
+  return `<div class="rl-card"><h3>Zone 5 registry markers · 11 non-production markers</h3><div class="rl-note">A separate physical registry layer. These are not part of B1–B4 and are excluded from the 220 production-bed count and from ACT_031 irrigation assignment. They are not post-harvest vegetable beds.</div><div class="rl-svg"><svg viewBox="0 0 900 60" xmlns="http://www.w3.org/2000/svg">${svg}</svg></div><div class="rl-chips"><span class="rl-chip">11 non-production markers · excluded from 220 production beds and ACT_031</span><span class="rl-chip">${occ} occupied</span><span class="rl-chip">not counted as available or post-harvest</span></div></div>`;
 }
 function rlInfraHTML(){
   if(!rlS().infra) return '';
-  const zones=[1,2,3,4,5,6,7].map(n=>`<span class="rl-chip">Hydraulic zone ${n}</span>`).join('');
-  return `<div class="rl-card"><h3>Separate infrastructure overlays</h3><div class="rl-note">Drawn as a layer apart from the physical plan, so bed identities never change. Items without verified survey data are listed, not placed.</div><div class="rl-chips">${zones}</div><div class="rl-infra">${RL_INFRA.map(([a,b])=>`<div><b>${a}</b>${b}</div>`).join('')}</div></div>`;
+  return `<div class="rl-card"><h3>Separate infrastructure overlays</h3><div class="rl-note">Drawn as a layer apart from the physical plan, so bed identities never change. Items without verified survey data are listed, not placed.</div>${rlZonesHTML()}<div class="rl-infra">${RL_INFRA.map(([a,b])=>`<div><b>${a}</b>${b}</div>`).join('')}</div></div>`;
 }
-function ranchScreen(){
+function ranchScreen(){ rlWarm();
   const R=rlS(), all=R.block==='ALL', g=all?0:+R.block.slice(1), meta=RL_BLOCKS.find(b=>b[0]===R.block);
   const prod=[].concat(...RL_BLOCKS.map(b=>rlBeds(b[1]))), cells=all?prod:rlBeds(g), s=rlStats(cells);
   const legend=Object.entries(STAGE_COLOR).map(([k,c])=>`<span><span class="sw" style="background:${c}"></span>${k.replace(/_/g,' ')}</span>`).join('')+`<span><span class="sw" style="background:${PROPOSED_FILL}"></span>PROPOSED</span><span><span class="sw" style="background:${POST_HARVEST_FILL}"></span>POST-HARVEST (not started)</span><span><span class="sw" style="background:${POST_HARVEST_ACTIVE_FILL}"></span>POST-HARVEST (work started)</span><span><span class="sw" style="background:${UNVERIFIED_FILL}"></span>NOT VERIFIED</span><span><span class="sw" style="background:#EEE;border:1px solid var(--line)"></span>AVAILABLE</span><span><span class="sw" style="border:1px dashed var(--ink-soft)"></span>NO RECORD LOADED</span>`;
