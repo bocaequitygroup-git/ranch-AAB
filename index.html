@@ -599,6 +599,36 @@ button.vp-busy-btn:disabled{opacity:.82;}
 .rl-top{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;}
 .rl-top select{padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;font-family:inherit;font-size:12.5px;background:var(--paper);color:var(--ink);}
 .rl-top label{font-size:12px;color:var(--ink-soft);display:flex;gap:5px;align-items:center;}
+.rl-shell{display:grid;grid-template-columns:220px minmax(0,1fr) 300px;gap:14px;padding:14px 16px 40px;align-items:start;}
+.rl-nav,.rl-main,.rl-side{min-width:0;}
+.rl-nav{position:sticky;top:0;}
+.rl-nav-sec{margin-bottom:14px;}
+.rl-nav-h{font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);margin:0 0 6px;}
+.rl-nav-btn{display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;padding:8px 10px;margin:0 0 6px;border:1.5px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font-family:inherit;cursor:pointer;}
+.rl-nav-btn span{font-weight:800;font-size:13px;}
+.rl-nav-btn small{font-size:10.5px;color:var(--ink-soft);}
+.rl-nav-btn.active{background:var(--forest);border-color:var(--forest);color:#fff;}
+.rl-nav-btn.active small{color:#dfe9e2;}
+.rl-years{display:grid;grid-template-columns:1fr 1fr;gap:6px;}
+.rl-years .rl-nav-btn{align-items:center;margin:0;}
+.rl-nav-toggle{display:flex;gap:8px;align-items:center;font-size:12.5px;cursor:pointer;}
+.rl-head-t{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;}
+.rl-head-t h3{margin:0;font-size:15px;}
+.rl-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:10px 0;}
+.rl-kpi{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--sand);display:flex;flex-direction:column;gap:2px;}
+.rl-kpi i,.rl-status-row i{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none;}
+.rl-kpi b{font-size:20px;}
+.rl-kpi span{font-size:11px;color:var(--ink-soft);}
+.rl-status-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;}
+.rl-status-row span{flex:1;}
+.rl-status-row b{font-size:15px;}
+.rl-big{font-size:34px;font-weight:800;color:#1F5FA8;line-height:1.1;margin-top:4px;}
+.rl-mks{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px;}
+.rl-mk{font-size:10.5px;font-weight:700;padding:2px 5px;border:1px dashed var(--ink-soft);border-radius:5px;color:var(--ink-soft);cursor:pointer;}
+.rl-inf-row{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--line);font-size:12px;}
+.rl-inf-row small{display:block;color:var(--ink-soft);font-size:11px;}
+@media (max-width:1100px){.rl-shell{grid-template-columns:1fr;}.rl-nav{position:static;}.rl-years{grid-template-columns:repeat(4,1fr);}}
+
 .ird-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0}.ird-bar .btn,.ird-bar select{width:auto;margin:0;min-height:40px}
 .ird-blk{margin:12px 0}.ird-blk h4{margin:0 0 6px}
 .ird-bed{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;margin-bottom:5px;background:#fff;cursor:pointer}
@@ -2039,46 +2069,63 @@ function rlLockout(c){
 }
 function rlZonesHTML(){
   const pad=n=>String(n).padStart(2,'0');
-  const head=`<div class="rl-note" style="margin:6px 0 2px;"><b>Irrigation zones IRR-Z01 to IRR-Z07</b> · independent hydraulic overlay. Membership is the planned zone mapping (Planned_Zone_ID), not a physical layout.</div>`;
-  const cards=RL_ZONES.map(z=>{
+  return RL_ZONES.map(z=>{
     const n=z.hi-z.lo+1, span=z.blk+'-'+pad(z.lo)+'\u2013'+z.blk+'-'+pad(z.hi);
     const [k,lab]=rlZoneRun(z.id), cls=k==='ACTIVE'?'chip-ok':(k==='ASSIGNED'?'chip-warn':'chip-neutral');
-    const meta=z.np?`${n} non-production markers · excluded from ACT_031 · scope pending / not installed`:`${n} beds · planned mapping only; commissioning status not shown here`;
-    return `<div style="border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:6px 0;"><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;"><b>${z.id}</b><span class="rl-chip">${esc(z.valve)}</span><span class="chip ${cls}">${esc(lab)}</span></div><div class="rl-note" style="margin:4px 0 0;">${esc(span)} · ${esc(meta)}</div></div>`;
+    const sub=z.np?'Non-production · excluded from ACT_031 · scope pending / not installed':`${n} beds · planned mapping (Planned_Zone_ID) · commissioning not inferred`;
+    return `<div class="rl-inf-row"><span><b>${z.id} · ${esc(z.valve)}</b><small>${esc(span)} · ${esc(sub)}</small></span><span class="chip ${cls}">${esc(lab)}</span></div>`;
   }).join('');
-  return head+cards;
 }
-function rlZ5HTML(){
+const RL_STATUS_ROWS=[['OCCUPIED','Occupied','#2E7D32'],['PROPOSED','Proposed',PROPOSED_FILL],['AVAILABLE','Available','#EEE'],['POST_HARVEST','Post-harvest',POST_HARVEST_FILL],['UNVERIFIED','Not verified',UNVERIFIED_FILL]];
+function rlKpis(s){
+  return `<div class="rl-kpis">${RL_STATUS_ROWS.map(([k,l,c])=>`<div class="rl-kpi"><i style="background:${c}"></i><b>${s[k]||0}</b><span>${l}</span></div>`).join('')}</div>`;
+}
+function rlNav(all,R){
+  const blocks=RL_BLOCKS.map(b=>`<button class="rl-nav-btn ${R.block===b[0]?'active':''}" onclick="rlBlock('${b[0]}')"><span>${b[0]}</span><small>${esc(b[2])}</small></button>`).join('');
+  const years=YEAR_OPTIONS.map(y=>`<button class="rl-nav-btn ${y===ui.year?'active':''}" onclick="setYear('${y}')"><span>${y}</span></button>`).join('');
+  return `<aside class="rl-nav">
+    <div class="rl-nav-sec">${assignmentsButton()}</div>
+    <div class="rl-nav-sec"><div class="rl-nav-h">Blocks</div><button class="rl-nav-btn ${all?'active':''}" onclick="rlBlock('ALL')"><span>Master layout</span><small>220 production beds</small></button>${blocks}</div>
+    <div class="rl-nav-sec"><div class="rl-nav-h">Planning year</div><div class="rl-years">${years}</div></div>
+    <div class="rl-nav-sec"><label class="rl-nav-toggle"><input type="checkbox" ${R.infra?'checked':''} onchange="rlInfra(this.checked)"> Infrastructure layer</label></div>
+  </aside>`;
+}
+function rlCenter(all,g,meta,cells,s,legend){
+  const title=all?'Master production-area schematic · 220-bed baseline':esc(meta[0])+' — Block '+g+' · cohort view';
+  const sub=all?'Conceptual north-up arrangement. Not to scale. No surveyed dimensions implied. Select a block to see its cohorts.':esc(meta[2])+' · 55 bed positions ('+esc(meta[0])+'-01 to '+esc(meta[0])+'-55). Click a bed for details.';
+  const body=all?rlMaster():`<div class="rl-svg"><svg viewBox="0 0 880 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(meta[0])} cohort layout">${rlGrid(g,0,6,true)}</svg></div>`;
+  const nCohorts=new Set(cells.filter(c=>c.v&&c.v.cohortId).map(c=>c.v.cohortId)).size;
+  return `<section class="rl-main">
+    <div class="rl-card"><div class="rl-head-t"><h3>${title}</h3><span class="rl-note">${all?'220 production beds':'55 bed positions'}</span></div><div class="rl-note">${sub}</div>${rlKpis(s)}<div class="legend" style="padding:4px 0;">${legend}</div>${body}<div class="rl-note" style="margin-top:6px;">Each block is an 11-column × 5-row indexing grid for illustration only. It is not a claim that the beds occupy five rows of eleven. Actual bed orientation and ordering must follow the locked location register.</div></div>
+    ${all?'':`<div class="rl-card"><div class="rl-head-t"><h3>Cohorts in ${esc(meta[0])}</h3><span class="rl-note">${nCohorts} cohort${nCohorts===1?'':'s'} · ${ui.year}</span></div>${rlCohorts(cells)}</div>`}
+  </section>`;
+}
+function rlZ5Card(){
   const z=rlZ5(), occ=z.filter(c=>c.v&&c.v.cohortId).length;
-  let svg='';
-  z.forEach((c,i)=>{ const cx=40+i*80;
-    svg+=`<g><title>${esc(c.id+' · non-production marker · excluded from ACT_031')}</title><circle cx="${cx}" cy="30" r="20" style="fill:var(--sand);stroke:var(--ink-soft);stroke-dasharray:3 2"/><text x="${cx}" y="34" text-anchor="middle" font-size="10" font-weight="800" style="fill:var(--ink-soft)">${String(c.n).padStart(2,'0')}</text></g>`; });
-  return `<div class="rl-card"><h3>Zone 5 registry markers · 11 non-production markers</h3><div class="rl-note">A separate physical registry layer. These are not part of B1–B4 and are excluded from the 220 production-bed count and from ACT_031 irrigation assignment. They are not post-harvest vegetable beds.</div><div class="rl-svg"><svg viewBox="0 0 900 60" xmlns="http://www.w3.org/2000/svg">${svg}</svg></div><div class="rl-chips"><span class="rl-chip">11 non-production markers · excluded from 220 production beds and ACT_031</span><span class="rl-chip">${occ} occupied</span><span class="rl-chip">not counted as available or post-harvest</span></div></div>`;
+  const mk=z.map(c=>`<span class="rl-mk" ${c.real?`onclick="selectBed('${esc(c.real)}')"`:''} title="${esc(c.id+' · non-production marker · excluded from ACT_031')}">${String(c.n).padStart(2,'0')}</span>`).join('');
+  return `<div class="rl-card"><h3>Zone 5 markers</h3><div class="rl-big">${z.length}</div><div class="rl-note"><b>Non-production markers</b></div><div class="rl-note">Excluded from the 220 production beds and from ACT_031 irrigation assignment. Not post-harvest beds.</div><div class="rl-mks">${mk}</div><div class="rl-note" style="margin-top:6px;">${occ} occupied · not counted as available or post-harvest</div></div>`;
 }
-function rlInfraHTML(){
-  if(!rlS().infra) return '';
-  return `<div class="rl-card"><h3>Separate infrastructure overlays</h3><div class="rl-note">Drawn as a layer apart from the physical plan, so bed identities never change. Items without verified survey data are listed, not placed.</div>${rlZonesHTML()}<div class="rl-infra">${RL_INFRA.map(([a,b])=>`<div><b>${a}</b>${b}</div>`).join('')}</div></div>`;
+function rlInfraPanel(){
+  const rows=RL_INFRA.filter(x=>!/^11 Zone 5/.test(x[0])).map(([a,b])=>`<div class="rl-inf-row"><span><b>${a}</b><small>${b}</small></span></div>`).join('');
+  return `<div class="rl-card"><h3>Infrastructure</h3><div class="rl-note">Separate from the physical plan; bed identities never change. Items without verified survey data are listed, not placed. Commissioning status is not inferred from planned zone mapping.</div><div style="margin-top:8px">${rlZonesHTML()}${rows}</div></div>`;
+}
+function rlSide(all,meta,s,R){
+  const rows=RL_STATUS_ROWS.concat(s.NONE?[['NONE','No record loaded','transparent']]:[]);
+  const prod=`<div class="rl-card"><h3>Production status</h3><div class="rl-note">${all?'All four blocks · 220 production beds':esc(meta[0])+' · 55 bed positions'}</div><div style="margin-top:6px;">${rows.map(([k,l,c])=>`<div class="rl-status-row"><i style="background:${c};${k==='AVAILABLE'?'border:1px solid var(--line);':''}${k==='NONE'?'border:1px dashed var(--ink-soft);':''}"></i><span>${l}</span><b>${s[k]||0}</b></div>`).join('')}</div></div>`;
+  return `<aside class="rl-side">${prod}${rlZ5Card()}${R.infra?rlInfraPanel():''}</aside>`;
 }
 function ranchScreen(){ rlWarm();
-  const R=rlS(), all=R.block==='ALL', g=all?0:+R.block.slice(1), meta=RL_BLOCKS.find(b=>b[0]===R.block);
+  const R=rlS(), all=R.block==='ALL', g=all?0:+R.block.slice(1), meta=RL_BLOCKS.find(b=>b[0]===R.block)||RL_BLOCKS[0];
   const prod=[].concat(...RL_BLOCKS.map(b=>rlBeds(b[1]))), cells=all?prod:rlBeds(g), s=rlStats(cells);
   const legend=Object.entries(STAGE_COLOR).map(([k,c])=>`<span><span class="sw" style="background:${c}"></span>${k.replace(/_/g,' ')}</span>`).join('')+`<span><span class="sw" style="background:${PROPOSED_FILL}"></span>PROPOSED</span><span><span class="sw" style="background:${POST_HARVEST_FILL}"></span>POST-HARVEST (not started)</span><span><span class="sw" style="background:${POST_HARVEST_ACTIVE_FILL}"></span>POST-HARVEST (work started)</span><span><span class="sw" style="background:${UNVERIFIED_FILL}"></span>NOT VERIFIED</span><span><span class="sw" style="background:#EEE;border:1px solid var(--line)"></span>AVAILABLE</span><span><span class="sw" style="border:1px dashed var(--ink-soft)"></span>NO RECORD LOADED</span>`;
   const note=state.todayPending||!state.board.loaded?`<div class="demo-strip">${state.fromCache?'Showing saved data, updating\u2026':'Loading live bed and cohort data\u2026'}</div>`:(state.board.error?`<div class="demo-strip">Cohort board: ${esc(state.board.error)}</div>`:'');
   return `${IS_DEMO?'<div class="demo-strip">Demo mode with generated sample data.</div>':''}
   ${mgrTopbar_('Ngapori Ranch \u00b7 Production Area Layout', `${esc(state.name||'')} \u00b7 ${esc(state.role||'')}`)}
   ${note}
-  <div class="wrap"><div class="mapcol"><div class="mapscroll"><div class="rl-wrap">
-    <div class="rl-top">${assignmentsButton()}<div class="seg"><button class="${all?'active':''}" onclick="rlBlock('ALL')">Master layout</button>${RL_BLOCKS.map(b=>`<button class="${R.block===b[0]?'active':''}" onclick="rlBlock('${b[0]}')">${b[0]}</button>`).join('')}</div>
-      <select onchange="setYear(this.value)" aria-label="Planning year">${YEAR_OPTIONS.map(y=>`<option value="${y}" ${y===ui.year?'selected':''}>${y}</option>`).join('')}</select>
-      <label><input type="checkbox" ${R.infra?'checked':''} onchange="rlInfra(this.checked)"> Infrastructure layer</label></div>
-    <div class="rl-card"><h3>${all?'Master production-area schematic \u00b7 220-bed baseline':esc(meta[0])+' \u2014 Block '+g+' \u00b7 cohort view'}</h3>
-      <div class="rl-note">${all?'Conceptual north-up arrangement. Not to scale. No surveyed dimensions implied. Select a block to see its cohorts.':esc(meta[2])+' \u00b7 55 bed positions ('+esc(meta[0])+'-01 to '+esc(meta[0])+'-55). Click a bed for details.'}</div>
-      ${rlChips(s)}<div class="legend" style="padding:4px 0;">${legend}</div>
-      ${all?rlMaster():`<div class="rl-svg"><svg viewBox="0 0 880 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(meta[0])} cohort layout">${rlGrid(g,0,6,true)}</svg></div>`}
-      <div class="rl-note" style="margin-top:6px;">Each block is an 11-column \u00d7 5-row indexing grid for illustration only. It is not a claim that the beds occupy five rows of eleven. Actual bed orientation and ordering must follow the locked location register.</div>
-    </div>
-    ${all?'':`<div class="rl-card"><h3>Cohorts in ${esc(meta[0])}</h3>${rlCohorts(cells)}</div>`}
-    ${rlZ5HTML()}${rlInfraHTML()}
+  <div class="wrap"><div class="mapcol"><div class="mapscroll"><div class="rl-shell">
+    ${rlNav(all,R)}
+    ${rlCenter(all,g,meta,cells,s,legend)}
+    ${rlSide(all,meta,s,R)}
   </div></div></div>
   <div class="panel ${ui.selectedBed?'':'closed'}">${ui.selectedBed?panelHTML():''}</div></div>
   ${ui.toast?`<div class="toast">${esc(ui.toast)}</div>`:''}
