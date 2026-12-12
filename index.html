@@ -6476,7 +6476,7 @@ function irrMatrixHTML(items,dim,t){
       return `<td class="${wk}"><button class="mx-cell has" style="--c:${st[1]}" onclick="irrPickDay('${iso(n)}')" aria-label="${esc(r.bed+' '+iso(n)+' '+st[0])}" title="${esc(r.bed+' · '+st[0]+(c.worker?' · '+c.worker:'')+(c.depth!=null?' · '+c.depth+' in':''))}"><span class="t">${c.depth!=null?esc(c.depth)+' in':esc(st[0])}</span></button></td>`; }).join('')}<td class="mx-tot">${nW}</td></tr>`;
   });
   const foot=`<tr class="mx-sum"><th class="mx-bed">Waterings per day</th>${days.map(n=>`<td class="${weekStart(n)?'wk':''}">${dayCount[n]||''}</td>`).join('')}<td class="mx-tot"></td></tr>`;
-  return `<div class="mx-wrap"><table class="mx-tbl"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div><div class="cal-note">Rows are grouped by block. Each bed shows its watering count for the month, the bottom row counts waterings per day, and each tile shows the depth in its status colour. Tap a tile to open that day below.</div>`;
+  return `<div class="mx-wrap"><table class="mx-tbl"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div><div class="cal-note">Rows are grouped by block. Each bed shows its watering count for the month, the bottom row counts waterings per day, and each tile shows the depth in its status colour. Tap a tile to open that day in the panel on the right.</div>`;
 }
 function irrToggleDayW(id){ const a=irr.dayWorkers, i=a.indexOf(id); if(i<0) a.push(id); else a.splice(i,1); render(); }
 async function irrAssignAll(){
@@ -7036,7 +7036,7 @@ function irrScreen(){
   const wnHTML=wn.length?`<details class="cal-align warn"><summary><b>${wn.length} setup warning${wn.length===1?'':'s'}</b> (zones, flow rates, bed areas, Kc, shared valves)</summary>${wn.slice(0,60).map(w=>`<div class="irr-wn">${w.cohortId?esc(w.cohortId)+': ':''}${esc(w.message)}</div>`).join('')}${wn.length>60?'<div class="irr-wn">…</div>':''}</details>`:'';
   const empty=!d.activeCohorts?`<div class="cal-insight">${d.demo?'Irrigation needs the live workbook.':'No cohort has a verified planting yet. A cohort\'s irrigation calendar switches on as soon as its planting is verified.'}</div>`:'';
   const leg=Object.values(IRR_ST).map(([l,c])=>`<span><i style="background:${c}"></i>${l}</span>`).join('');
-  const month=irr.view==='month';
+  const month=irr.view==='month'||irr.view==='matrix';
   const mc={}; Object.keys(IRR_ST).forEach(k=>mc[k]=0); items.forEach(x=>{ const w=irrWorst(x); mc[w]=(mc[w]||0)+1; });
   const cats={}; items.forEach(x=>{ const c=irrCat(x.cropId).cat; cats[c]=(cats[c]||0)+1; });
   const dc={}; Object.keys(IRR_ST).forEach(k=>dc[k]=0); dayItems.forEach(x=>{ const w=irrWorst(x); dc[w]=(dc[w]||0)+1; });
@@ -7051,7 +7051,7 @@ function irrScreen(){
     const dayStatus=irr.day?(dayItems.length?Object.entries(IRR_ST).filter(([k])=>dc[k]).map(([k,[l,c]])=>`<span class="irr-pill" style="--c:${c}"><i></i>${l} <b>${dc[k]}</b></span>`).join(''):'<span class="irr-pill">No irrigation this day</span>'):'<span class="irr-pill">Select a date to see its status</span>';
     const bottom=`<div class="irr-bottom"><b>${irr.day?esc(calLong(irr.day)):'Selected day'}</b>${dayStatus}</div>`;
     return shell(`${common}
-  <div class="irr-shell">${nav}<section class="irr-main">${navBar}<div class="cal-grid">${cells}</div></section><aside class="irr-side">${sideBody}</aside></div>
+  <div class="irr-shell">${nav}<section class="irr-main">${navBar}${irr.view==='matrix'?irrMatrixHTML(items,dim,t):`<div class="cal-grid">${cells}</div>`}</section><aside class="irr-side">${sideBody}</aside></div>
   ${bottom}
     <div class="cal-note">Schedule starts on each cohort's verified planting date and repeats at its IRRIGATION_PROFILE frequency until harvest (dry-down rules applied). Frequencies are fixed; each watering's depth follows the ET entered in IRRIGATION_ET_DAILY, shown as gallons and valve minutes. Assigning starts Irrigation tasks for the chosen beds and workers.</div>`);
   }
@@ -7059,7 +7059,7 @@ function irrScreen(){
   return shell(`${common}<div class="cal-legend" style="margin-bottom:10px">${leg2}</div>
   ${navBar}
   <div class="irr-key">${Array.from(new Set(items.map(x=>irrCat(x.cropId).cat))).sort().map(c=>`<span><i style="background:${IRR_CAT[c]||'#6B6B5E'}"></i>${esc(c)}</span>`).join('')}</div>
-  ${irr.view==='dispatch'?irdHTML():irr.view==='water'?irrWaterMonitorHTML():(irr.view==='matrix'?irrMatrixHTML(items,dim,t):`<div class="cal-grid">${cells}</div>`)}${irr.view==='water'||irr.view==='dispatch'?'':dayBody}
+  ${irr.view==='matrix'?irrMatrixHTML(items,dim,t):`<div class="cal-grid">${cells}</div>`}
     <div class="cal-note">Schedule starts on each cohort's verified planting date and repeats at its IRRIGATION_PROFILE frequency until harvest (dry-down rules applied). Frequencies are fixed; each watering's depth follows the ET entered in IRRIGATION_ET_DAILY, shown as gallons and valve minutes. Assigning starts Irrigation tasks for the chosen beds and workers.</div>`);
 }
 
