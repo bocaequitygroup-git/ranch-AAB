@@ -999,6 +999,121 @@ button.vp-busy-btn:disabled{opacity:.82;}
 .bgrid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));}
 .bt .c{font-size:12px;} .bt{padding:7px 8px 6px;}
 @media (max-width:760px){ .bmap{grid-template-columns:1fr;} .bnav{position:static;flex-direction:row;overflow-x:auto;} .bnav-b{flex:0 0 auto;} .bnav-h{display:none;} }
+
+/* ======================================================================
+   ONE-SCREEN MAKEOVER (layout only - no data, markup or script changes)
+   The header stays put, every view is sized to the window, and long content
+   scrolls inside its own panel instead of stretching the whole page.
+   ====================================================================== */
+:root{ --hdr-h:46px; --radius:10px; --shadow-sm:0 1px 2px rgba(20,38,29,.06),0 1px 6px rgba(20,38,29,.05); }
+@media (min-width:761px){
+  html,body{height:100%;overflow:hidden;}
+  #app,#app:has(.bmap),#app:has(.bsb-left){height:100vh;height:100dvh;min-height:0;overflow:hidden;}
+  #app>*{flex-shrink:0;}
+  #app>.wrap{flex:1 1 0;min-height:0;}
+  #app>.wrap>*{min-height:0;}
+  #app>.wrap>.mapcol,#app>.wrap>.cal,#app>.wrap>.op,#app>.wrap>.leftpanel,#app>.wrap>.panel:not(.closed){overflow:auto;}
+  #app>.wrap>.panel:not(.closed){max-height:100%;}
+  /* labor screen has no .wrap: its body is the 2nd child */
+  #app>.topbar+div:not(.wrap):not(.ptabs):not(.toolbar):not(.hdrrow){flex:1 1 0;min-height:0;overflow:auto;}
+}
+
+/* ---------- Header: one slim row (title left, navigation right) ---------- */
+.topbar{flex-wrap:nowrap;gap:10px;padding:calc(6px + env(safe-area-inset-top,0px)) 14px 6px;min-height:var(--hdr-h);box-shadow:0 1px 0 rgba(0,0,0,.25);}
+.topbar>div:first-child{flex:0 0 auto;min-width:0;}
+.topbar>div:first-child .brand{font-size:13.5px;line-height:1.15;white-space:nowrap;}
+.topbar>div:first-child .sub{font-size:10.5px;line-height:1.2;white-space:nowrap;}
+.topbar>div:last-child{flex:1 1 auto;min-width:0;display:flex;gap:3px !important;align-items:center;justify-content:flex-end;flex-wrap:wrap !important;}
+.topbar button,.topbar .conn{flex:0 0 auto;white-space:nowrap;}
+.topbar button{padding:5px 7px;font-size:11.5px;border-radius:7px;transition:background .12s;}
+.topbar button:hover{background:rgba(255,255,255,.22);}
+.demo-strip{padding:1px 8px;font-size:10.5px;line-height:1.5;}
+
+/* ---------- Section tabs + toolbars: slimmer ---------- */
+.ptabs{padding:0 10px;}
+.ptabs button{padding:8px 12px;font-size:12.5px;border-bottom-width:2px;}
+.toolbar{padding:5px 12px;gap:6px;}
+
+/* ---------- Ranch Layout (landing): three columns, each scrolls on its own ---------- */
+@media (min-width:1101px){
+  .rl-shell{height:100%;align-items:stretch;padding:10px 12px;gap:12px;overflow:hidden;}
+  .rl-nav,.rl-main,.rl-side{overflow-y:auto;min-height:0;scrollbar-width:thin;padding-right:2px;}
+  .rl-nav{position:static;}
+  .rl-card{margin-bottom:10px;padding:10px 12px;border-radius:var(--radius);box-shadow:var(--shadow-sm);}
+  .rl-kpis{margin:6px 0;gap:6px;}
+  .rl-kpi{padding:5px 9px;flex-direction:row;align-items:baseline;flex-wrap:wrap;gap:2px 8px;}
+  .rl-kpi b{font-size:17px;}
+  .rl-status-row{padding:5px 0;font-size:12.5px;}
+  .rl-big{font-size:26px;margin-top:0;}
+  .rl-svg svg{min-width:0;max-height:calc(100dvh - 292px);margin:0 auto;}
+  .rl-infra{grid-template-columns:1fr;gap:6px;}
+  /* right column: status + markers keep their size, the long infrastructure list takes the rest and scrolls */
+  .rl-side{display:flex;flex-direction:column;overflow:hidden;}
+  .rl-side>.rl-card{flex:0 0 auto;}
+  .rl-side>.rl-card:last-child{flex:1 1 0;min-height:130px;overflow-y:auto;margin-bottom:0;scrollbar-width:thin;}
+  .rl-note{line-height:1.35;}
+}
+@media (min-width:1101px) and (max-width:1320px){ .rl-shell{grid-template-columns:190px minmax(0,1fr) 260px;} }
+
+/* ---------- Daily board + Bed status board ---------- */
+.bmap{height:auto;}
+.bmain{min-height:0;}
+.bgrid{gap:4px;}
+
+/* ---------- Calendars: month fits the window ---------- */
+.cal{padding:10px 14px;}
+.cal-top{margin-bottom:8px;} .cal-top h2{font-size:17px;}
+.cal-cards{gap:8px;margin-bottom:8px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));}
+.cal-card{padding:7px 12px;border-radius:10px;display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;}
+.cal-card .k{font-size:10px;} .cal-card .v{font-size:14px;margin-top:0;}
+.cal-bar{margin-bottom:6px;gap:8px;} .cal-bar h3{font-size:14px;}
+.cal-insight{padding:5px 10px;font-size:12px;margin-bottom:8px;}
+.cal-nav{margin-bottom:6px;} .cal-nav .ttl b{font-size:16px;display:inline;margin-right:8px;} .cal-nav .ttl span{display:inline;}
+.cal-grid{gap:4px;}
+.cal-dow{padding:2px 0;font-size:10px;}
+@media (min-width:761px){
+  .cal-cell{min-height:clamp(50px,calc((100dvh - 430px) / 6),104px);padding:4px;gap:2px;}
+  .cal-cell .d{width:20px;height:20px;font-size:11px;}
+}
+.irr-mx,.mx-wrap{max-height:none;}
+.op-wrap{max-height:none;}
+.op{padding:12px 14px;}
+.op-top{margin-bottom:6px;} .op-top h2{font-size:17px;}
+.op-help{margin-bottom:8px;font-size:12px;line-height:1.4;}
+.op-ctl{margin-bottom:6px;}
+.op-t th{padding:7px 6px;} .op-t td{padding:5px 6px;}
+
+/* ---------- Tables & lists: tighter rows, sticky heads stay inside their scroller ---------- */
+.bb-t td{padding:6px 8px;} .bb-t th{padding:7px 8px;}
+.rl-tbl th,.rl-tbl td{padding:4px 6px;}
+
+
+/* ---------- Bed layout (Bed Planting Plan): compact two-column crop/wave list ---------- */
+@media (min-width:761px){
+  .leftpanel:has(>.card[onclick^="selectPPCrop"]){width:410px;max-width:42vw;display:grid;grid-template-columns:1fr 1fr;gap:6px;align-content:start;padding:8px;}
+  .leftpanel>.card[onclick^="selectPPCrop"]{margin:0;padding:6px 8px;display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 10px;border-radius:9px;min-width:0;}
+  .leftpanel>.card[onclick^="selectPPCrop"] .row{padding:0;font-size:11.5px;gap:5px;}
+  .leftpanel>.card[onclick^="selectPPCrop"] .row:first-child{flex:1 1 100%;flex-wrap:nowrap;gap:2px 6px;align-items:flex-start;justify-content:space-between;}
+  .leftpanel>.card[onclick^="selectPPCrop"] .row:first-child>span:first-child{flex:1 1 0;min-width:0;}
+  .leftpanel>.card[onclick^="selectPPCrop"] .row:first-child>span:last-child{flex:none;}
+  .leftpanel>.card[onclick^="selectPPCrop"] .row:first-child>span:last-child .chip{font-size:9px;padding:1px 6px;}
+  .leftpanel>.card[onclick^="selectPPCrop"] .row:first-child b{font-size:12.5px;}
+  .leftpanel>.card[onclick^="selectPPCrop"] .row:not(:first-child){flex:0 1 auto;color:var(--ink-soft);}
+  .leftpanel>.card[onclick^="selectPPCrop"] .chip{padding:1px 7px;font-size:9.5px;}
+  .wrap:has(>.leftpanel>.card[onclick^="selectPPCrop"])>.panel{width:300px;}
+}
+@media (min-width:1700px){ .leftpanel:has(>.card[onclick^="selectPPCrop"]){width:600px;grid-template-columns:1fr 1fr 1fr;} }
+
+/* ---------- Phone / narrow: natural top-to-bottom flow, nav stays reachable ---------- */
+@media (max-width:760px){
+  html,body{height:auto;overflow:auto;}
+  .topbar{flex-wrap:wrap;position:sticky;top:0;}
+  .topbar>div:first-child{flex:1 1 100%;}
+  .topbar>div:last-child{flex:1 1 100%;justify-content:flex-start;flex-wrap:nowrap !important;overflow-x:auto;scrollbar-width:none;padding-bottom:2px;}
+  .topbar>div:last-child::-webkit-scrollbar{display:none;}
+  .topbar>div:first-child .brand{white-space:normal;}
+  .cal-cell{min-height:56px;}
+}
 </style>
 </head>
 <body><div id="app"></div>
