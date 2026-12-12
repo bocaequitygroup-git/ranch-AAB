@@ -9769,18 +9769,27 @@ function phaSelect(kind){
 function postHarvestScreen(){
   const all=phaBeds(), beds=phaVisible();
   Object.keys(pha.sel).forEach(id=>{ if(!all.some(b=>b.id===id)) delete pha.sel[id]; });   /* a bed that left turnover cannot stay selected */
-  const rows=beds.map(b=>{ const p=b.postHarvest, m=(p.coverMix&&p.coverMix.exitDate?coverSopMix(String(p.coverMix.exitDate).slice(0,10)):p.coverMix)||{}, steps=p.stepCount||(p.steps||[]).length, nxt=p.readyToVerify?'Ready to verify':(p.nextStep?'Step '+(p.nextStepNumber||'?')+' of '+steps+': '+p.nextStep:'—'), can=phaSelectable(b), why=phaWhy(b);
+  const rowOf=b=>{ const p=b.postHarvest, m=(p.coverMix&&p.coverMix.exitDate?coverSopMix(String(p.coverMix.exitDate).slice(0,10)):p.coverMix)||{}, steps=p.stepCount||(p.steps||[]).length, nxt=p.readyToVerify?'Ready to verify':(p.nextStep?'Step '+(p.nextStepNumber||'?')+' of '+steps+': '+p.nextStep:'—'), can=phaSelectable(b), why=phaWhy(b);
     const mixFull=m.label||'No standard mix: manager decides', mixShort=/no standard mix/i.test(mixFull)?'No standard mix':mixFull;
     const stat=p.readyToVerify?`<button class="dc-mini" style="background:var(--ok,#1E6B2E);color:#fff;" onclick="doVerifyTurnover('${esc(p.bedLevel?'BED:'+b.id:b.cohortId)}','${esc(b.id)}')">Verify bed ready</button>`:`<span class="chip chip-warn">In turnover</span>`;
-    return `<tr><td><input type="checkbox" class="pha-cb" data-id="${esc(b.id)}" ${pha.sel[b.id]?'checked':''} ${can?'':'disabled'} title="${esc(can?'':why)}" onchange="phaTog(this.dataset.id,this.checked)"></td><td><button class="dc-mini" onclick="goBoard();selectBed('${esc(b.id)}')">${esc(b.id)}</button><div class="qsub">${esc(b.cohortId||'bed-level')}</div></td><td>${stat}</td><td>${esc(nxt)}</td><td>${phaCrewCell(b)}</td><td><button class="dc-mini" ${phaCanAssign(b)?'':'disabled'} title="${esc(phaCanAssign(b)?'':why)}" onclick="phaOpenAssign(['${esc(b.id)}'])">${phaAssigned(b.id).length?'Edit crew':'Assign'}</button> <button class="dc-mini" ${phbRemaining(b).length?'':'disabled'} title="Skip steps on this bed with a written reason" onclick="phBulkOverrideOpen(['${esc(b.id)}'])">Override…</button></td><td>${esc(m.exitDate||'—')}</td><td title="${esc(mixFull)}">${esc(mixShort)}</td></tr>`; }).join('');
-  return admWrap(`<h2 style="margin:0 0 4px;">Post-harvest & cover crop sequence</h2>
+    return `<tr><td><input type="checkbox" class="pha-cb" data-id="${esc(b.id)}" ${pha.sel[b.id]?'checked':''} ${can?'':'disabled'} title="${esc(can?'':why)}" onchange="phaTog(this.dataset.id,this.checked)"></td><td><button class="dc-mini" onclick="goBoard();selectBed('${esc(b.id)}')">${esc(b.id)}</button><div class="qsub">${esc(b.cohortId||'bed-level')}</div></td><td>${stat}</td><td>${esc(nxt)}</td><td>${phaCrewCell(b)}</td><td><button class="dc-mini" ${phaCanAssign(b)?'':'disabled'} title="${esc(phaCanAssign(b)?'':why)}" onclick="phaOpenAssign(['${esc(b.id)}'])">${phaAssigned(b.id).length?'Edit crew':'Assign'}</button> <button class="dc-mini" ${phbRemaining(b).length?'':'disabled'} title="Skip steps on this bed with a written reason" onclick="phBulkOverrideOpen(['${esc(b.id)}'])">Override…</button></td><td>${esc(m.exitDate||'—')}</td><td title="${esc(mixFull)}">${esc(mixShort)}</td></tr>`; };
+  const stateOf=b=>{ const p=b.postHarvest; if(p.readyToVerify) return 'verify'; if(phaAssigned(b.id).length) return 'crew'; if(phaCanAssign(b)) return 'need'; return 'wait'; };
+  const ORDER=[['verify','Ready to verify','Every step is done. Verify the bed to return it to Available.'],['need','Needs crew','The next step can be assigned now.'],['crew','Crew assigned','Work is assigned or in progress.'],['wait','Waiting','No remaining step can be assigned yet.']];
+  const cnt={}; ORDER.forEach(([k])=>cnt[k]=0); beds.forEach(b=>cnt[stateOf(b)]++);
+  const stats=ORDER.map(([k,l])=>`<div class="pha-stat"><b>${cnt[k]}</b><span>${l}</span></div>`).join('');
+  const blockKeys=[...new Set(beds.map(b=>String(b.blockId||'—')))].sort();
+  const blockHTML=bk=>{ const bb=beds.filter(b=>String(b.blockId||'—')===bk), c={};
+    ORDER.forEach(([k])=>c[k]=bb.filter(b=>stateOf(b)===k).length);
+    const groups=ORDER.map(([k,l,d])=>{ const gb=bb.filter(b=>stateOf(b)===k); if(!gb.length) return ''; return `<tr class="pha-grp"><td colspan="8"><b>${l}</b> <span class="qsub">${gb.length} · ${esc(d)}</span></td></tr>`+gb.map(rowOf).join(''); }).join('');
+    return `<details class="pha-block" open><summary><span>${esc(BLOCK_LABELS[bk]||bk)}</span><span class="pha-bc">${bb.length} bed${bb.length===1?'':'s'} · ${c.verify} ready to verify · ${c.need} need crew · ${c.crew} crew assigned · ${c.wait} waiting</span></summary><div class="bb-wrap"><table class="bb-t pha-t"><thead><tr><th></th><th>Bed</th><th>Status</th><th>Next</th><th>Crew</th><th>Actions</th><th>Production ended</th><th>Cover crop mix</th></tr></thead><tbody>${groups}</tbody></table></div></details>`; };
+  return admWrap(`
     <div class="note" style="margin-top:0;">When a cohort is terminated (ACT_053), the bed goes through field cleanup (ACT_037–039) and cover crop establishment (ACT_041–044), in any order. Any step can be skipped by a manager override with a written explanation. Only the manager's Verify Bed Ready returns the bed to Available.</div>
     ${crSectionHead('Cover crop planting windows')}<div class="card">
       ${coverLoad.err?`<div class="notice">${esc(coverLoad.err)} <button class="dc-mini" onclick="coverLoad.tried=false;loadCoverWindows()">Retry</button></div>`:''}
       ${COVER_WINDOWS.length?COVER_WINDOWS.map(w=>`<div class="row"><span><b>${esc(w.name)} (${esc(w.crop)})</b></span><span style="text-align:right;">${esc(w.startLabel)} – ${esc(w.endLabel)}</span></div>`).join(''):`<div class="note">${coverLoad.busy?'Loading windows…':'No cover crop windows loaded.'}</div>`}
       <div class="note">Set by the Ngapori Ranch Cover Crop SOP: Mid-Summer Exit (Jul 1 – Aug 15) = Buckwheat; Fall Closeout (Aug 15 – Oct 20) = Winter Rye + Crimson Clover + Vetch. The mix follows the date the cohort is terminated (ACT_053). Outside both windows there is no standard mix: the manager decides, or issues a Rule R16 Override.</div>
       <div class="field" style="margin-top:6px;"><label>Check a date</label><input type="date" value="${esc(ph.date)}" oninput="phSetDate(this.value)"></div><div id="ph-out">${phPreviewHTML()}</div></div>
-    ${crSectionHead('Beds in turnover')}${all.length?`<div id="pha-bar">${phaBarHTML()}</div><div class="bb-wrap"><table class="bb-t pha-t"><thead><tr><th></th><th>Bed</th><th>Status</th><th>Next</th><th>Crew</th><th>Actions</th><th>Production ended</th><th>Cover crop mix</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    ${crSectionHead('Beds in turnover')}${all.length?`<div id="pha-bar">${phaBarHTML()}</div><div class="pha-stats">${stats}</div>${blockKeys.map(blockHTML).join('')}`
       :`<div class="card"><div class="empty">No beds are in post-harvest turnover right now.</div><button class="btn btn-ghost" style="width:auto;" onclick="loadToday()">↻ Reload beds</button></div>`}`);
 }
 
@@ -11390,6 +11399,17 @@ dialog.vsu::backdrop{background:rgba(18,26,22,.55)}
 .vp-page h1{margin:0;font-size:26px;font-weight:900;letter-spacing:-.01em;color:var(--ink);line-height:1.15;}
 .vp-crumb{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);margin-bottom:2px;}
 @media (max-width:760px){.vp-page h1{font-size:21px;}.vp-gnav button{font-size:13.5px;padding:9px 11px;}.vp-logo{height:34px;}}
+.pha-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0 4px;}
+.pha-stat{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 12px;}
+.pha-stat b{display:block;font-size:22px;line-height:1.1;}
+.pha-stat span{font-size:12.5px;color:var(--ink-soft);font-weight:700;}
+.pha-block{margin-top:10px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:0 10px 10px;}
+.pha-block>summary{cursor:pointer;list-style:none;padding:10px 4px;font-weight:800;font-size:15px;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;}
+.pha-block>summary::-webkit-details-marker{display:none;}
+.pha-block>summary::before{content:'▾';color:var(--ink-soft);}
+.pha-block:not([open])>summary::before{content:'▸';}
+.pha-bc{font-size:12.5px;font-weight:600;color:var(--ink-soft);}
+.pha-grp td{background:var(--sand);font-size:12.5px;padding:6px 8px;}
 </style>
 <script>
 (function () {
