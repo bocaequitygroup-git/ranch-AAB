@@ -6682,7 +6682,7 @@ function calScreen(){
   if(CAL_PMODE_TAB[ui.pMode]) ui.calTab=CAL_PMODE_TAB[ui.pMode];   /* keep ui.calTab in step with whichever sub-tab navigated here */
   if(!calState.data&&!calState.busy&&!calState.error) loadCalendar();
   if((ui.calTab||'prop')==='plant') calEnsurePlan();
-  const shell=inner=>`<div class="cal"><div class="cal-top"><h2>Production calendars</h2><button class="btn btn-outline cal-noprint" style="width:auto;margin:0" onclick="goBoard()">Close</button></div>${inner}</div>`;
+  const shell=inner=>`<div class="cal">${inner}</div>`;
   if(calState.busy&&!calState.data) return shell('<div class="card">Loading calendar…</div>');
   if(calState.error&&!calState.data) return shell(`<div class="card">${esc(calState.error)}<br><button class="btn btn-outline" style="width:auto;margin-top:8px" onclick="calState.error=null;loadCalendar(true)">Retry</button></div>`);
   const tab=ui.calTab||'prop', loc=ui.calLoc||'ALL', view=ui.calView||'month', all=calEvents(tab), t=calToday();
@@ -7476,7 +7476,7 @@ function irdHTML(){ if(!ird.loaded&&!IRRR.map) irdLoad(); return '<div class="ir
 function irrScreen(){
   if(irr.view==='water'||irr.view==='dispatch') irr.view='month';
   if(!irr.data&&!irr.busy&&!irr.error) irrLoad();
-  const shell=inner=>`<div class="cal"><div class="cal-top"><h2>Irrigation calendar</h2><button class="btn btn-outline" style="width:auto;margin:0" onclick="goBoard()">Close</button></div>${inner}</div>`;
+  const shell=inner=>`<div class="cal">${inner}</div>`;
   if(irr.busy&&!irr.data) return shell('<div class="card">Loading irrigation calendar…</div>');
   if(irr.error&&!irr.data) return shell(`<div class="card">${esc(irr.error)}<br><button class="btn btn-outline" style="width:auto;margin-top:8px" onclick="irr.error=null;irrLoad(true)">Retry</button></div>`);
   const d=irr.data||{items:[]}, t=irrToday(), items=d.items||[], by={}; items.forEach(x=>(by[x.date]=by[x.date]||[]).push(x));
@@ -9149,12 +9149,12 @@ function vpGroups_(){
       {k:'team',label:'Team',go:'openTeam()'}]}
   ];
 }
-const VP_PAGE_T={board:['Daily Board',''],review:['Manager review','Bed status board'],ranch:['Ranch Layout','Field & Beds'],labor:['Labor hours','Workers'],irrruns:['Irrigation runs','Irrigation'],hyd:['Hydraulic approval','Irrigation'],bf:['Bed flow','Irrigation']};
+const VP_PAGE_T={board:['Daily Board',''],review:['Manager review',''],ranch:['Ranch Layout',''],labor:['Labor hours',''],irrruns:['Irrigation runs',''],hyd:['Hydraulic approval',''],bf:['Bed flow','']};
 function vpPageTitle_(grp,key){
-  if(grp==='plan'){ const t=ptabOf(ui.pMode), m=PLAN_MODES.find(v=>v[0]===ui.pMode); return {crumb:'Season Plan · '+t.label.replace(/^\d\s*/,''), title:m?m[1]:''}; }
+  if(grp==='plan'){ const m=PLAN_MODES.find(v=>v[0]===ui.pMode); return {title:m?m[1]:''}; }
   if(VP_PAGE_T[key]) return {title:VP_PAGE_T[key][0], crumb:VP_PAGE_T[key][1]};
   const m=PLAN_MODES.find(v=>v[0]===key);
-  if(m) return {title:m[1], crumb:grp==='irr'?'Irrigation':'Field & Beds'};
+  if(m) return {title:m[1], crumb:''};
   return {title:'', crumb:''};
 }
 function mgrTopbar_(brand, sub, extra){
@@ -9165,10 +9165,10 @@ function mgrTopbar_(brand, sub, extra){
   const snav=subs.length>1?`<nav class="vp-snav" aria-label="${esc(cur.label)} sections">${subs.map(x=>{ const on=(x.on!==undefined)?x.on:(x.k===key);
     return `<button class="${on?'on':''}" ${on?'aria-current="page"':''} onclick="${x.go}">${esc(x.label)}</button>`; }).join('')}</nav>`:'';
   const pg=vpPageTitle_(grp,key);
-  return `<header class="vp-hdr"><div class="vp-top"><div class="vp-brand">${vpLogo_()}<div><div class="vp-name">Ngapori Ranch${brand?` · ${esc(brand)}`:''}</div><div class="vp-sub">${sub}</div></div></div>
+  return `<header class="vp-hdr"><div class="vp-top"><div class="vp-brand">${vpLogo_()}<div><div class="vp-name">Ngapori Ranch</div><div class="vp-sub">${sub}</div></div></div>
     <div class="vp-tools"><span class="conn" id="conn" data-s="idle"></span>${mgrRefreshBtn_()}${extra||''}<button onclick="logout()">Log out</button></div></div>
     <nav class="vp-gnav" aria-label="Main">${gbtns}</nav>${snav}</header>
-    <div class="vp-page">${pg.crumb?`<div class="vp-crumb">${esc(pg.crumb)}</div>`:''}<h1>${esc(pg.title||cur.label)}</h1></div>${rvBanner_()}`;
+    <div class="vp-page"><h1>${esc(pg.title||cur.label)}</h1></div>${rvBanner_()}`;
 }
 /* History / audit log: every reviewed trace stays on file (get-zone-trace-history). */
 const ZT_LABEL_={VERIFIED:'Approved',REJECTED:'Rejected',CONFLICT:'Conflict',UNRESOLVED:'Inconclusive'}, ZT_CHIP_={VERIFIED:'chip-ok',REJECTED:'chip-danger',CONFLICT:'chip-warn',UNRESOLVED:'chip-neutral'};
@@ -11373,8 +11373,8 @@ dialog.vsu::backdrop{background:rgba(18,26,22,.55)}
 .vp-brand{display:flex;align-items:center;gap:12px;min-width:0;}
 .vp-logo{height:50px;width:auto;display:block;background:#F5EFE2;border-radius:10px;padding:4px 8px;box-sizing:content-box;}
 .vp-mark{width:40px;height:40px;border-radius:10px;background:#F5EFE2;color:var(--forest);display:inline-flex;align-items:center;justify-content:center;font-weight:900;font-size:22px;}
-.vp-name{font-weight:800;font-size:16px;letter-spacing:.01em;}
-.vp-sub{font-size:12px;color:#C9D6CD;}
+.vp-name{font-weight:900;font-size:24px;letter-spacing:-.01em;line-height:1.1;}
+.vp-sub{font-size:13px;color:#C9D6CD;margin-top:2px;}
 .vp-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;}
 .vp-tools button{background:rgba(255,255,255,.12);border:none;color:#fff;font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;padding:7px 11px;border-radius:8px;}
 .vp-tools button:hover{background:rgba(255,255,255,.22);}
