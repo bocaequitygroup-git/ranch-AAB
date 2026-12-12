@@ -387,6 +387,9 @@ body{margin:0;background:var(--sand);color:var(--ink);font-family:'Archivo',syst
 .irr-nav{position:sticky;top:0;}
 .irr-nav-h{font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);margin:14px 0 6px;}
 .irr-nav-h:first-child{margin-top:0;}
+.cal-ids{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 4px;}
+.cal-tag-warn{color:#8A4B00 !important;background:#FFF1CC !important;}
+.cal-gap button:disabled{opacity:.45;cursor:not-allowed;}
 .irr-nav-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;font-size:12.5px;}
 .irr-nav-row.on{background:color-mix(in srgb,var(--forest) 12%,var(--paper));font-weight:700;}
 .irr-nav-row i{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none;}
@@ -6465,10 +6468,10 @@ function calAlignHTML(){
   const a=calState.align;
   if(!a) return calState.alignErr?`<div class="cal-align warn">Alignment with the bed plan and cohorts could not be checked (${esc(calState.alignErr)}).</div>`:'<div class="cal-align warn">Checking alignment with the bed plan and cohorts…</div>';
   const c=a.counts||{};
-  const row=(l,x)=>x?`<span><b>${l}</b> ${x.ok} of ${x.checked} match${x.notInOfo?` · <em>${x.notInOfo} not in Open Field Operation</em>`:''}</span>`:'';
-  const bad=(a.issues||[]).filter(i=>i.severity==='error').slice(0,6);
+  const row=(l,x)=>{ if(!x) return ''; const other=Math.max(0,(x.checked||0)-(x.ok||0)-(x.notInOfo||0)); return `<span><b>${l}</b> ${x.ok} of ${x.checked} match${x.notInOfo?` · <em>${x.notInOfo} not in Open Field Operation</em>`:''}${other?` · <em title="Checked, but neither matched nor reported as missing from Open Field Operation. The validator sends no reason for these rows.">${other} unclassified</em>`:''}</span>`; };
+  const bad=(a.issues||[]).filter(i=>i.severity==='error');
   const head=a.errorCount?`${a.errorCount} bed plan, cohort or wave row(s) are not in Open Field Operation`:'Bed plan, cohorts and wave plan all follow Open Field Operation';
-  return `<div class="cal-align ${a.errorCount?'bad':'ok'}"><div class="h">${head}${a.missingPlantings?` · ${a.missingPlantings} planting(s) below have no bed plan yet`:''}</div><div class="r">${row('Bed plan',c.BED_PLANTING_PLAN)}${row('Cohorts',c.COHORT_PRODUCTION)}${row('Wave plan',c.PRODUCTION_WAVE_PLAN)}</div>${bad.length?`<details><summary>Show first ${bad.length}</summary>${bad.map(i=>`<div class="i">${esc(i.message)}</div>`).join('')}</details>`:''}</div>`;
+  return `<div class="cal-align ${a.errorCount?'bad':'ok'}"><div class="h">${head}${a.missingPlantings?` · ${a.missingPlantings} planting(s) below have no bed plan yet`:''}</div><div class="r">${row('Bed plan',c.BED_PLANTING_PLAN)}${row('Cohorts',c.COHORT_PRODUCTION)}${row('Wave plan',c.PRODUCTION_WAVE_PLAN)}</div>${bad.length?`<details><summary>Show all ${bad.length} issue${bad.length===1?'':'s'}</summary><div style="max-height:260px;overflow:auto">${bad.map(i=>`<div class="i">${esc(i.message)}</div>`).join('')}</div></details>`:''}</div>`;
 }
 /* RULE: Open Field Operation is the ONLY source of entries on the production calendar. Master Calendar is a
  * year-round grid (24 slots for every crop) and is NOT used to add plantings: slots that are not in Open Field
@@ -6489,13 +6492,13 @@ function calRebuild(){
   calState.missing=ofo?[...ofo].filter(k=>!have.has(k)):[];
   calState.data=kept;
 }
-function calEvents(tab){
+function calEventsRaw(tab){
   if(tab==='cover') return calCoverEvents().sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.k<b.k?-1:1);   /* SOP windows, never per-crop plantings */
   const f=ui.calLoc||'ALL', out=[];
   (calState.data||[]).forEach(w=>{ if(f!=='ALL'&&w.loc!==f) return;
     const cover=calIsCover(w);
     if(cover!==(tab==='cover')) return;     /* cover crops appear ONLY on the Cover crops tab; cash crops never appear there */
-    const c=calWave(w), who=`${w.crop||w.id}${w.cohortId?' · '+w.cohortId:''}`, base={loc:w.loc,crop:w.name,cid:w.crop,pd:w.plannedPlant||w.plant},
+    const c=calWave(w), who=`${w.crop||w.id}${w.cohortId?' · '+w.cohortId:''}`, base={loc:w.loc,crop:w.name,cid:w.crop,pd:w.plannedPlant||w.plant,cohortId:w.cohortId||'',bedId:w.bedId||'',blockId:w.blockId||'',wave:w.wave||''},
       tag=w.basis?` · ${w.basis==='VERIFIED'?'actual planting':'scheduled planting'} (planned ${calFull(w.plannedPlant)})`:'',
       flag=w.windowState==='OUTSIDE'?'outside':(w.basis&&(w.varianceDays||0)!==0?'shift':''), nd=Math.abs(w.varianceDays||0),
       when=w.basis==='VERIFIED'?'Planted':'Scheduled to plant', off=nd?`${nd} day${nd===1?'':'s'} ${w.varianceDays>0?'late':'early'}`:'on a different date',
@@ -6508,6 +6511,10 @@ function calEvents(tab){
       out.push({...base,d:c.h2,k:'close',t:'Harvest window closes',sub:`${who} · planting ${calFull(w.plant)} (${w.hmax} days max to first harvest)${tag}`}); } });
   return out.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.crop.localeCompare(b.crop));
 }
+function calIsNoBed(e){ return !!(calState.missSet&&calState.missSet.has(e.cid+'|'+e.pd)); }
+function calGapOK(e){ const g=ui.calGap||'ALL'; if(g==='NOBED') return calIsNoBed(e); if(g==='SHIFT') return e.flag==='shift'; return true; }
+function calEvents(tab){ const raw=calEventsRaw(tab); return tab==='cover'?raw:raw.filter(calGapOK); }
+function calSetGap(k){ ui.calGap=k; ui.calDay=null; render(); }
 function calSetTab(t){ ui.calTab=t; ui.calMonth=null; ui.calDay=null; render(); }
 function calSetLoc(l){ ui.calLoc=l; ui.calDay=null; render(); }
 /* Month picker: click the month name (or "Month") on any calendar, pick the year and month directly instead of stepping with the arrows. */
@@ -6528,8 +6535,9 @@ function calPick(d){ ui.calDay=d; render(); }
 function calCSV(){ const rows=[['Date','Event','Crop','Location','Details','Flag']].concat(calEvents(ui.calTab||'prop').map(e=>[e.d,e.t,e.crop,CAL_LOC[e.loc][2],e.sub,e.flag?CAL_FLAG_LBL[e.flag]+': '+e.why:'']));
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n')],{type:'text/csv'})); a.download='production-calendar-'+(ui.calTab||'prop')+'.csv'; a.click(); }
 function calSetView(v){ ui.calView=v; render(); }
-function calItem(e){ const c=CAL_LOC[e.loc], kc=e.flag?CAL_FLAG[e.flag]:CAL_KCOL[e.k];
-  return `<div class="cal-item" style="--c:${kc};--lc:${c[1]}"><div class="kind">${esc(e.t)}</div><div class="nm">${esc(e.crop)}</div><div class="sb">${e.k==='cover'||e.k==='coverEnd'?'':`<span class="loc">${c[2]}</span>`}${e.k==='cover'||e.k==='coverEnd'?'<span class="cal-tag cal-tag-cover">Post-harvest step · not a cash crop</span>':''}${calState.missSet&&calState.missSet.has(e.cid+'|'+e.pd)?'<span class="cal-tag">No bed plan yet</span>':''}${esc(e.sub)}</div>${e.flag?`<div class="cal-flag" style="--f:${CAL_FLAG[e.flag]}"><b>${CAL_FLAG_LBL[e.flag]}</b>${esc(e.why)}</div>`:''}</div>`; }
+function calItem(e){ const c=CAL_LOC[e.loc], kc=e.flag?CAL_FLAG[e.flag]:CAL_KCOL[e.k], isCov=e.k==='cover'||e.k==='coverEnd';
+  const ids=isCov?'':`<div class="cal-ids">${e.cohortId?`<span class="cal-tag">${esc(e.cohortId)}</span>`:'<span class="cal-tag">No cohort in feed</span>'}${e.bedId?`<span class="cal-tag">Bed ${esc(e.bedId)}</span>`:calIsNoBed(e)?'<span class="cal-tag cal-tag-warn">No bed plan</span>':'<span class="cal-tag">Bed not in feed</span>'}</div>`;
+  return `<div class="cal-item" style="--c:${kc};--lc:${c[1]}"><div class="kind">${esc(e.t)}</div><div class="nm">${esc(e.crop)}</div>${ids}<div class="sb">${isCov?'<span class="cal-tag cal-tag-cover">Post-harvest step · not a cash crop</span>':`<span class="loc">${c[2]}</span>`}${esc(e.sub)}</div>${e.flag?`<div class="cal-flag" style="--f:${CAL_FLAG[e.flag]}"><b>${CAL_FLAG_LBL[e.flag]}</b>${esc(e.why)}</div>`:''}</div>`; }
 const CAL_PMODE_TAB={calprop:'prop',calplant:'plant',calharv:'harv',calcover:'cover'};
 function calScreen(){
   if(CAL_PMODE_TAB[ui.pMode]) ui.calTab=CAL_PMODE_TAB[ui.pMode];   /* keep ui.calTab in step with whichever sub-tab navigated here */
@@ -6575,7 +6583,11 @@ function calScreen(){
   const navBarP=`<div class="cal-nav"><button onclick="calNav(-1)" aria-label="Previous month">‹</button><div class="ttl"><b onclick="mpToggle('cal','${ui.calMonth}')" style="cursor:pointer;" title="Pick a month">${mname} \u25BE</b><span>${nOpen} ${lead}</span></div><button onclick="calNav(1)" aria-label="Next month">›</button><button onclick="mpToggle('cal','${ui.calMonth}')">Month \u25BE</button><button onclick="calGoToday()">Today</button></div>${mpPanel('cal',ui.calMonth)}`;
   const noteHTML=`<div class="cal-note">${tab==='cover'?'These are bed-turnover windows from the Cover Crop SOP, keyed to the date the cohort is terminated. They are not plantings and are not read from Open Field Operation.':'Read live from the workbook. Every entry comes from Open Field Operation, the plan for planting dates; where a cohort has been planted (or its planting is scheduled on another day) the actual date is shown instead and the plan date is noted. Sow date = planting date minus pre-DOB days (germination + nursery + harden-off + establish). Harvest window = planting date plus Days to First Harvest (min to max).'}${tab!=='cover'&&calState.missing&&calState.missing.length?` <b style="color:var(--danger)">${calState.missing.length} Open Field Operation planting(s) are missing from the calendar feed: ${esc(calState.missing.slice(0,6).join(', '))}${calState.missing.length>6?'…':''}.</b>`:''}${tab!=='cover'&&!IS_DEMO&&!calState.ofoSet?' <b style="color:var(--warn)">Could not re-read Open Field Operation to verify; showing the feed\'s open-field plantings.</b>':''}${tab!=='cover'&&calState.hidden&&calState.hidden.length?` ${calState.hidden.length} Master Calendar slot(s) not in Open Field Operation are not shown.`:''} ${tab!=='cover'&&IS_DEMO?' <b>Demo mode: showing the open-field snapshot only.</b>':''}</div>`;
   const alignBlock=coverSop+(tab==='cover'?'':calAlignHTML());
-  const common=`<div class="cal-cards">${cards}</div>${topBar}${alignBlock}${insight?`<div class="cal-insight">${insight}</div>`:''}`;
+  const gap=ui.calGap||'ALL', rawTab=calEventsRaw(tab);
+  const nBed=rawTab.filter(calIsNoBed).length, nShift=rawTab.filter(e=>e.flag==='shift').length;
+  const gapBtn=(k,l,n,dis)=>`<button class="${gap===k?'active':''}" ${dis?'disabled title="Bed plan check has not loaded yet"':''} onclick="calSetGap('${k}')">${l} (${n})</button>`;
+  const gapBar=tab==='cover'?'':`<div class="irr-tabs seg cal-gap">${gapBtn('ALL','All',rawTab.length)}${gapBtn('NOBED','No bed plan',nBed,!calState.missSet)}${gapBtn('SHIFT','Date shifted',nShift)}</div><div class="cal-note" style="margin:-4px 0 8px">Counts cover every planting on this calendar across all months. The filter applies to the calendar, agenda and CSV.</div>`;
+  const common=`<div class="cal-cards">${cards}</div>${topBar}${gapBar}${alignBlock}${insight?`<div class="cal-insight">${insight}</div>`:''}`;
   if(view==='agenda'){
     return shell(`${common}${viewTabs}${navBarP}${agendaBody}${noteHTML}`);
   }
