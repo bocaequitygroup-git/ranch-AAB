@@ -2456,11 +2456,13 @@ function panelHTML(){
     ${b.cohortId?`<button class="${ui.tab==='activity'?'active':''}" onclick="setTab('activity')">Activity</button>`:''}
     ${(b.cohortId||exc.length)?`<button class="${ui.tab==='exceptions'?'active':''}" onclick="setTab('exceptions')">Exceptions${exc.length?` (${exc.length})`:''}</button>`:''}
     ${b.cohortId?`<button class="${ui.tab==='harvest'?'active':''}" onclick="setTab('harvest')">Harvest</button>`:''}
+    ${b.cohortId?`<button class="${ui.tab==='testharvest'?'active':''}" onclick="setTab('testharvest')">Test Tools</button>`:''}
   </div>
   <div class="panelbody">${
     ui.tab==='overview' ? overviewTab(b,sess) :
     ui.tab==='activity' ? activityTab(b) :
-    ui.tab==='exceptions' ? exceptionsTab(b,exc) : harvestTab(b,hr)
+    ui.tab==='exceptions' ? exceptionsTab(b,exc) :
+    ui.tab==='testharvest' ? testHarvestTab(b) : harvestTab(b,hr)
   }</div>`;
 }
 function overviewTab(b,sess){
