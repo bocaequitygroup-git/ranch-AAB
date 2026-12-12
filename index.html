@@ -80,6 +80,15 @@ body{margin:0;background:var(--sand);color:var(--ink);font-family:'Archivo',syst
 .bb-nav button.on{background:color-mix(in srgb,var(--forest) 12%,var(--paper));border-color:var(--forest);}
 .bb-nav button:focus-visible{outline:2px solid var(--forest);outline-offset:1px;}
 .bb-nav .chip{flex:none;}
+.bmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:14px;align-items:start;}
+.bmap-card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:10px 12px 12px;min-width:0;}
+.bmap-card header{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:8px;}
+.bmap-card header b{font-size:14px;color:var(--ink);}
+.bmap-card header span{font-size:12px;color:var(--ink-soft);font-weight:600;}
+.bsum{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:10px 0 12px;}
+.bsum-t{background:var(--paper);border:1px solid var(--line);border-left:5px solid var(--c);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;}
+.bsum-t b{font-size:20px;color:var(--ink);line-height:1.1;}
+.bsum-t span{font-size:11px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.04em;}
 .bb-main{min-width:0;}
 @media (max-width:760px){ .bb-lay{grid-template-columns:minmax(0,1fr);gap:10px;} .bb-nav{position:static;flex-direction:row;overflow-x:auto;padding-bottom:4px;} .bb-nav button{width:auto;white-space:nowrap;} }
 .bb-wrap{border:1px solid var(--line);border-radius:12px;background:var(--paper);overflow:auto;}
@@ -2232,6 +2241,7 @@ function boardScreen(){
         <select onchange="setYear(this.value)" aria-label="Planning year">${YEAR_OPTIONS.map(y=>`<option value="${y}" ${y===ui.year?'selected':''}>${y}</option>`).join('')}</select>
       </div>
       ${assignStrip()}
+      ${boardSummary()}
       ${filterBar()}
       ${bedSearchResults()}
       ${noticeStrip()}
@@ -2275,13 +2285,13 @@ function noticeStrip(){
 }
 
 function mapSVG(){
-  const cols=BEDS_PER_ROW, cw=84, ch=58, gap=6, blockGap=26, sh=TILE_STICKER_H;
+  const cols=4 /* tiles per row inside each block card (matches the proposed layout) */, cw=84, ch=58, gap=6, sh=TILE_STICKER_H;
   const grid=gridBeds();
   const blocks=[...new Set(grid.map(b=>b.blockId))];
-  let svg='', curY=16;
-  blocks.forEach(blk=>{
+  return `<div class="bmap">${blocks.map(blk=>{
+    let svg='', curY=8;
     const beds=grid.filter(b=>b.blockId===blk), rows=Math.ceil(beds.length/cols);
-    svg += `<text class="blocklabel" x="10" y="${curY-5}">${esc(blk)}</text>`;
+    const occN=beds.filter(b=>bedState(bedView(b))==='OCCUPIED').length;
     beds.forEach((b,idx)=>{
       const v=bedView(b), match=bedMatches(v), st=bedState(v), has=st==='OCCUPIED', prop=st==='PROPOSED', ph=st==='POST_HARVEST', pr=prop?v.proposals[0]:null;
       const col=idx%cols, row=Math.floor(idx/cols), bx=10+col*(cw+gap), by=curY+row*(ch+sh+gap);
@@ -2307,10 +2317,16 @@ function mapSVG(){
         ${tileStickers(v,bx,by,cw,ch)}
       </g>`;
     });
-    curY += rows*(ch+sh+gap) + blockGap;
-  });
-  const W=10+cols*(cw+gap);
-  return `<svg viewBox="0 0 ${W} ${curY}" width="${W}" height="${curY}" xmlns="http://www.w3.org/2000/svg" style="max-width:100%;">${svg}</svg>`;
+    const W=10+cols*(cw+gap), H=8+rows*(ch+sh+gap);
+    return `<section class="bmap-card"><header><b>${esc(BLOCK_LABELS[blk]||blk)}</b><span>${beds.length} beds · ${occN} occupied · ${beds.length-occN} open</span></header><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" style="max-width:100%;height:auto;">${svg}</svg></section>`;
+  }).join('')}</div>`;
+}
+/* Summary strip above the block cards: counts of every bed by state (same bedState used by the tiles). */
+function boardSummary(){
+  const s={OCCUPIED:0,PROPOSED:0,AVAILABLE:0,POST_HARVEST:0,UNVERIFIED:0};
+  gridBeds().forEach(b=>{ const st=bedState(bedView(b)); s[st]=(s[st]||0)+1; });
+  const tiles=[['OCCUPIED','Occupied','#2E7D32'],['PROPOSED','Proposed','#C77700'],['AVAILABLE','Available','#3A78C9'],['POST_HARVEST','Post-harvest','#7C5CB8'],['UNVERIFIED','Not verified','#6B6B5E']];
+  return `<div class="bsum">${tiles.map(([k,l,c])=>`<div class="bsum-t" style="--c:${c}"><b>${s[k]||0}</b><span>${l}</span></div>`).join('')}</div>`;
 }
 function attachMapEvents(){ document.querySelectorAll('[data-bed]').forEach(el=>{ el.addEventListener('click', ()=>selectBed(el.dataset.bed)); }); }
 
