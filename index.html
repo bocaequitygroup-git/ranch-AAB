@@ -6566,15 +6566,29 @@ function calScreen(){
   const flagLeg=tab==='cover'?'':dot(CAL_FLAG.shift,'↔ Planted / scheduled on a different date than planned')+dot(CAL_FLAG.outside,'⚠ Outside the allowable planting window');
   const leg=(tab==='harv'?dot(CAL_KCOL.open,'Harvest window opens')+dot(CAL_KCOL.close,'Harvest window closes'):tab==='prop'?dot(CAL_KCOL.prop,'Start propagation'):tab==='cover'?dot(CAL_KCOL.cover,'SOP window opens (mix set by harvest termination date)')+dot(CAL_KCOL.coverEnd,'SOP window closes'):dot(CAL_KCOL.plant,'Planting (DOB)'))+flagLeg;
   const coverSop=tab==='cover'?`<div class="cal-align ok" style="margin-bottom:10px"><div class="h">Ngapori Ranch Cover Crop SOP</div><div class="r" style="display:block;line-height:1.5">Cover cropping is a mandatory post-harvest sequence, not a planting. After the final harvest the manager terminates the cohort (<b>ACT_053</b>), then: <b>Field cleanup</b> ACT_037 Pull plastic &amp; drip tape, ACT_038 Mow residue, ACT_039 Till &amp; incorporate; <b>Cover establishment</b> ACT_041 Prep cover beds, ACT_042 Pack seedbed, ACT_043 Plant cover crop, ACT_044 Water cover crop; then the <b>Manager verification gate</b> (Rule R11) releases the bed to AVAILABLE.<br>${COVER_SOP.map(w=>`<b>${w.name} (${coverSopLbl(w.from)} \u2013 ${coverSopLbl(w.to)}):</b> ${esc(w.label)}. ${esc(w.purpose)}`).join('<br>')}<br><b>Rule R16 Override:</b> a late-fall bed going straight to bare-soil prep or a secondary cash crop can skip ACT_041\u2013044 with a written log entry. Cover crops have no propagation, planting wave or harvest, so they never appear on the other calendars.</div></div>`:'';
-  return shell(`<div class="cal-cards">${cards}</div>
-  <div class="cal-bar"><h3>${CAL_TABS.find(x=>x[0]===tab)[1]}</h3>${viewSeg}<span class="cal-noprint">${locSeg}</span><span class="grow"></span>
-    <button class="btn btn-outline cal-noprint" style="width:auto;margin:0" onclick="calCSV()">Download CSV</button><button class="btn btn-outline cal-noprint" style="width:auto;margin:0" onclick="window.print()">Print</button></div>
-  <div class="cal-legend" style="margin-bottom:10px">${leg}</div>
-  ${coverSop}${tab==='cover'?'':calAlignHTML()}
-  ${insight?`<div class="cal-insight">${insight}</div>`:''}
-  <div class="cal-nav"><button class="cal-noprint" onclick="calNav(-1)" aria-label="Previous month">‹</button><div class="ttl"><b onclick="mpToggle('cal','${ui.calMonth}')" style="cursor:pointer;" title="Pick a month">${mname} \u25BE</b><span>${nOpen} ${lead}</span></div><button class="cal-noprint" onclick="calNav(1)" aria-label="Next month">›</button><button class="cal-noprint" onclick="mpToggle('cal','${ui.calMonth}')">Month \u25BE</button><button class="cal-noprint" onclick="calGoToday()">Today</button></div>${mpPanel('cal',ui.calMonth)}
-  ${view==='agenda'?agendaBody:monthBody}
-  <div class="cal-note">${tab==='cover'?'These are bed-turnover windows from the Cover Crop SOP, keyed to the date the cohort is terminated. They are not plantings and are not read from Open Field Operation.':'Read live from the workbook. Every entry comes from Open Field Operation, the plan for planting dates; where a cohort has been planted (or its planting is scheduled on another day) the actual date is shown instead and the plan date is noted. Sow date = planting date minus pre-DOB days (germination + nursery + harden-off + establish). Harvest window = planting date plus Days to First Harvest (min to max).'}${tab!=='cover'&&calState.missing&&calState.missing.length?` <b style="color:var(--danger)">${calState.missing.length} Open Field Operation planting(s) are missing from the calendar feed: ${esc(calState.missing.slice(0,6).join(', '))}${calState.missing.length>6?'…':''}.</b>`:''}${tab!=='cover'&&!IS_DEMO&&!calState.ofoSet?' <b style="color:var(--warn)">Could not re-read Open Field Operation to verify; showing the feed\'s open-field plantings.</b>':''}${tab!=='cover'&&calState.hidden&&calState.hidden.length?` ${calState.hidden.length} Master Calendar slot(s) not in Open Field Operation are not shown.`:''} ${tab!=='cover'&&IS_DEMO?' <b>Demo mode: showing the open-field snapshot only.</b>':''}</div>`);
+  const kindCount={}, flagCount={shift:0,outside:0};
+  inMonth.forEach(e=>{ kindCount[e.k]=(kindCount[e.k]||0)+1; if(e.flag) flagCount[e.flag]=(flagCount[e.flag]||0)+1; });
+  const kindRows=Object.keys(CAL_KIND).filter(k=>kindCount[k]).map(k=>`<div class="irr-nav-row"><i style="background:${CAL_KCOL[k]}"></i><span>${CAL_KIND[k]}</span><b>${kindCount[k]}</b></div>`).join('')||'<div class="irr-nav-row"><span>Nothing this month</span></div>';
+  const flagRows=Object.keys(CAL_FLAG).map(f=>`<div class="irr-nav-row"><i style="background:${CAL_FLAG[f]}"></i><span>${CAL_FLAG_LBL[f]}</span><b>${flagCount[f]||0}</b></div>`).join('');
+  const viewTabs=`<div class="irr-tabs seg"><button class="${view==='month'?'active':''}" onclick="calSetView('month')">Calendar month</button><button class="${view==='agenda'?'active':''}" onclick="calSetView('agenda')">Agenda</button></div>`;
+  const topBar=`<div class="cal-bar"><h3>${CAL_TABS.find(x=>x[0]===tab)[1]}</h3><span class="grow"></span><button class="btn btn-outline cal-noprint" style="width:auto;margin:0" onclick="calCSV()">Download CSV</button><button class="btn btn-outline cal-noprint" style="width:auto;margin:0" onclick="window.print()">Print</button></div>`;
+  const navBarP=`<div class="cal-nav"><button onclick="calNav(-1)" aria-label="Previous month">‹</button><div class="ttl"><b onclick="mpToggle('cal','${ui.calMonth}')" style="cursor:pointer;" title="Pick a month">${mname} \u25BE</b><span>${nOpen} ${lead}</span></div><button onclick="calNav(1)" aria-label="Next month">›</button><button onclick="mpToggle('cal','${ui.calMonth}')">Month \u25BE</button><button onclick="calGoToday()">Today</button></div>${mpPanel('cal',ui.calMonth)}`;
+  const noteHTML=`<div class="cal-note">${tab==='cover'?'These are bed-turnover windows from the Cover Crop SOP, keyed to the date the cohort is terminated. They are not plantings and are not read from Open Field Operation.':'Read live from the workbook. Every entry comes from Open Field Operation, the plan for planting dates; where a cohort has been planted (or its planting is scheduled on another day) the actual date is shown instead and the plan date is noted. Sow date = planting date minus pre-DOB days (germination + nursery + harden-off + establish). Harvest window = planting date plus Days to First Harvest (min to max).'}${tab!=='cover'&&calState.missing&&calState.missing.length?` <b style="color:var(--danger)">${calState.missing.length} Open Field Operation planting(s) are missing from the calendar feed: ${esc(calState.missing.slice(0,6).join(', '))}${calState.missing.length>6?'…':''}.</b>`:''}${tab!=='cover'&&!IS_DEMO&&!calState.ofoSet?' <b style="color:var(--warn)">Could not re-read Open Field Operation to verify; showing the feed\'s open-field plantings.</b>':''}${tab!=='cover'&&calState.hidden&&calState.hidden.length?` ${calState.hidden.length} Master Calendar slot(s) not in Open Field Operation are not shown.`:''} ${tab!=='cover'&&IS_DEMO?' <b>Demo mode: showing the open-field snapshot only.</b>':''}</div>`;
+  const alignBlock=coverSop+(tab==='cover'?'':calAlignHTML());
+  const common=`<div class="cal-cards">${cards}</div>${topBar}${alignBlock}${insight?`<div class="cal-insight">${insight}</div>`:''}`;
+  if(view==='agenda'){
+    return shell(`${common}${viewTabs}${navBarP}${agendaBody}${noteHTML}`);
+  }
+  const inSel=!!selDay&&selDay.slice(0,7)===ui.calMonth;
+  const dayEv=inSel?(by[selDay]||[]):[];
+  const dayFlags=dayEv.filter(e=>e.flag).length;
+  const dayPanel=inSel?`<div class="cal-day-h">${calLong(selDay)}</div>${dayEv.length?dayEv.map(calItem).join(''):'<div class="card">Nothing scheduled.</div>'}`:`<div class="irr-side-empty"><b>No date selected</b><span>Select a date on the calendar to see its planting, propagation, harvest and cover-crop events here.</span></div>`;
+  const bottom=`<div class="irr-bottom"><b>${inSel?esc(calLong(selDay)):'Selected day'}</b>${inSel?`<span class="irr-pill"><i></i>${dayEv.length} event${dayEv.length===1?'':'s'}</span>${dayFlags?`<span class="irr-pill" style="--c:#C62828"><i></i>${dayFlags} flagged</span>`:''}`:'<span class="irr-pill">Select a date to see its events</span>'}</div>`;
+  const nav=`<aside class="irr-nav"><div class="irr-nav-h">${CAL_TABS.find(x=>x[0]===tab)[1]} · month</div>${kindRows}<div class="irr-nav-h">Flags · month</div>${flagRows}<div class="irr-nav-h">Key</div><div class="cal-legend">${leg}</div></aside>`;
+  return shell(`${common}${viewTabs}
+  <div class="irr-shell">${nav}<section class="irr-main">${navBarP}<div class="cal-grid">${cells}</div></section><aside class="irr-side">${dayPanel}</aside></div>
+  ${bottom}
+  ${noteHTML}`);
 }
 
 /* ============================== IRRIGATION CALENDAR ==============================
@@ -7392,7 +7406,7 @@ function planToolbarControls(){
   if(m==='infra'||m==='smart') return yr+refresh;
   if(m==='bedboard') return `<select onchange="bbSelect(this.value)" aria-label="Block">${PLAN_BLOCKS.map(b=>`<option value="${b}" ${b===bb.sel?'selected':''}>${esc(BLOCK_LABELS[b])}</option>`).join('')}</select>`;
   if(m==='postharvest') return refresh;
-  return blk+yr+refresh+(m==='plan'?`<button class="btn btn-outline" style="width:auto;margin:0;" onclick="openBedEdit('')">+ Add bed</button>`:'');
+  return blk+yr+refresh;
 }
 function mockNotice(){
   return MOCK_MODES[ui.pMode]?`<div class="notice">Preview only: changes on this screen stay in the browser and are not written to the workbook. Use the Daily board for real planting, harvest and bed release.</div>`:'';
@@ -10130,7 +10144,6 @@ function coverProfile(){
 /* ============================== BED SEARCH / ADD / EDIT, CROP EDIT ==============================
  * Backend actions used (Manager/Founder only; must exist in Code_main.gs routeAction_ and Auth.gs AUTH_POLICY):
  *   get-bed-profile  {bedId}                  -> {profile:{BED_MASTER columns}}
- *   add-bed          {bed:{...fields}}        -> {bedId}
  *   update-bed       {bedId, changes:{...}}   -> {profile:{...}}
  *   get-crop-profile {cropId}                 -> {profile:{CROP_REFERENCE columns}}
  *   update-crop      {cropId, changes:{...}}  -> {profile:{...}}
@@ -10152,7 +10165,6 @@ function bedProfileCard(b){
 }
 
 const BED_FIELDS=[
-  {k:'Bed_ID',label:'Bed ID',req:true,addOnly:true,ph:'e.g. B1-33'},
   {k:'Block_ID',label:'Block',req:true,list:'blocks'},
   {k:'Location_Type',label:'Location type',req:true,list:'types'},
   {k:'Zone',label:'Zone'},
@@ -10164,7 +10176,6 @@ const BED_FIELDS=[
 ];
 const BED_READONLY=[['Bed_Status','Bed status'],['Current_Cohort_ID','Current cohort'],['Last_Action','Last action']];
 async function openBedEdit(bedId){
-  if(!bedId){ openModal('bed-edit',{mode:'add',fields:{Location_Type:'FIELD'},orig:{},err:'',busy:false}); return; }
   openModal('bed-edit',{mode:'edit',bedId,loading:true,fields:{},orig:{},err:'',busy:false});
   try{
     const r=await apiCall('get-bed-profile',{bedId}), prof=(r&&(r.profile||r.bed))||r||{};
@@ -10176,46 +10187,38 @@ async function openBedEdit(bedId){
 }
 function beSet(i,v){ ui.modalDraft.fields[BED_FIELDS[i].k]=v; }
 function bedEditModal(){
-  const d=ui.modalDraft, add=d.mode==='add';
+  const d=ui.modalDraft;
   const opts=(key,extra)=>[...new Set(gridBeds().map(b=>b[key]).concat(extra||[]).filter(Boolean))];
   const lists={blocks:opts('blockId'),types:opts('locationType',['FIELD','GREENHOUSE'])};
   const dl=Object.keys(lists).map(k=>`<datalist id="be-dl-${k}">${lists[k].map(o=>`<option value="${esc(o)}">`).join('')}</datalist>`).join('');
-  const ro=!add&&d.profile?`<div class="card" style="margin-bottom:12px;">${BED_READONLY.map(([k,l])=>`<div class="row"><span>${l}</span><span>${esc(d.profile[k]==null||d.profile[k]===''?'—':d.profile[k])}</span></div>`).join('')}<div class="note" style="margin:6px 0 0;">Set by the assignment and bed-status rules. Not editable here.</div></div>`:'';
+  const ro=d.profile?`<div class="card" style="margin-bottom:12px;">${BED_READONLY.map(([k,l])=>`<div class="row"><span>${l}</span><span>${esc(d.profile[k]==null||d.profile[k]===''?'—':d.profile[k])}</span></div>`).join('')}<div class="note" style="margin:6px 0 0;">Set by the assignment and bed-status rules. Not editable here.</div></div>`:'';
   const body=d.loading?`<div class="empty">Loading bed profile…</div>`:
     BED_FIELDS.map((x,i)=>{
-      if(x.addOnly&&!add) return '';
       return `<div class="field"><label>${esc(x.label)}${x.req?' *':''}</label><input ${x.num?'type="number" step="any" min="0"':''} ${x.list?`list="be-dl-${x.list}"`:''} placeholder="${esc(x.ph||'')}" value="${esc(d.fields[x.k]==null?'':d.fields[x.k])}" oninput="beSet(${i},this.value)"></div>`;
     }).join('');
-  return `<h2 style="font-size:15px;">${add?'Add bed':'Edit bed '+esc(d.bedId)}</h2>
-  ${add?`<p style="font-size:12.5px;color:var(--ink-soft);margin-top:0;">Adds a row to BED_MASTER. The bed starts UNVERIFIED until a manager verifies it ready.</p>`:''}
+  return `<h2 style="font-size:15px;">Edit bed ${esc(d.bedId)}</h2>
   ${d.err?`<div class="error">${esc(d.err)}</div>`:''}${dl}${ro}${body}
-  <button class="btn btn-primary" ${d.loading||d.busy?'disabled':''} onclick="beSave()">${d.busy?'Saving…':add?'Add bed':'Save changes'}</button>
+  <button class="btn btn-primary" ${d.loading||d.busy?'disabled':''} onclick="beSave()">${d.busy?'Saving…':'Save changes'}</button>
   <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>`;
 }
 async function beSave(){
-  const d=ui.modalDraft, add=d.mode==='add', out={};
+  const d=ui.modalDraft, out={};
   for(const x of BED_FIELDS){
-    if(x.addOnly&&!add) continue;
     let v=d.fields[x.k]; v=v==null?'':String(v).trim();
     if(x.req&&!v){ d.err=x.label+' is required.'; render(); return; }
     if(x.num&&v!==''){ if(isNaN(Number(v))||Number(v)<0){ d.err=x.label+' must be a positive number.'; render(); return; } v=Number(v); }
     out[x.k]=v;
   }
-  if(add){
-    if(/\s/.test(out.Bed_ID)){ d.err='Bed ID cannot contain spaces.'; render(); return; }
-    if(gridBeds().some(b=>String(b.id).toUpperCase()===out.Bed_ID.toUpperCase())){ d.err='A bed named '+out.Bed_ID+' already exists.'; render(); return; }
-  }
-  const changes={}; Object.keys(out).forEach(k=>{ if(add||String(out[k])!==String(d.orig[k]==null?'':d.orig[k])) changes[k]=out[k]; });
-  if(!add&&!Object.keys(changes).length){ d.err='Nothing changed.'; render(); return; }
+  const changes={}; Object.keys(out).forEach(k=>{ if(String(out[k])!==String(d.orig[k]==null?'':d.orig[k])) changes[k]=out[k]; });
+  if(!Object.keys(changes).length){ d.err='Nothing changed.'; render(); return; }
   d.busy=true; d.err=''; render();
   try{
-    if(add) await apiCall('add-bed',{bed:out}); else await apiCall('update-bed',{bedId:d.bedId,changes});
-    const id=add?out.Bed_ID:d.bedId;
-    closeModal(); toast(add?('Bed '+id+' added.'):('Bed '+id+' saved.'));
+    await apiCall('update-bed',{bedId:d.bedId,changes});
+    const id=d.bedId;
+    closeModal(); toast('Bed '+id+' saved.');
     const onPlanning=ui.screen==='planning';
     await loadToday();
     if(onPlanning){ Object.keys(state.pp).forEach(k=>delete state.pp[k]); loadPlanningContext(true); render(); }   // Season Planning reads BED_MASTER through get-planning-context
-    else if(add) selectBed(id);
   }catch(e){ d.busy=false; d.err=e.message; render(); }
 }
 
