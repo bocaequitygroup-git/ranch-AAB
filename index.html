@@ -303,6 +303,16 @@ body{margin:0;background:var(--sand);color:var(--ink);font-family:'Archivo',syst
 .mx-cell.has{background:color-mix(in srgb,var(--c) 18%,var(--paper));border:1.5px solid var(--c);cursor:pointer;color:var(--ink);}
 .mx-cell.has:hover{box-shadow:0 0 0 2px var(--c) inset;}
 .mx-cell .t{font-size:10.5px;font-weight:800;line-height:1.1;}
+.mx-tbl .mx-grp th{position:sticky;left:0;text-align:left;background:color-mix(in srgb,var(--forest) 9%,var(--paper));color:var(--ink);font-size:11.5px;font-weight:800;padding:6px 10px;border-radius:8px;white-space:nowrap;}
+.mx-tbl .mx-grp span{font-weight:600;color:var(--ink-soft);margin-left:8px;}
+.mx-tbl .wk{border-left:2px solid var(--ink-soft);}
+.mx-cell{width:44px;height:40px;}
+.mx-cell .t{font-size:10px;}
+.mx-toth{font-size:11px;font-weight:800;color:var(--ink-soft);text-align:center;padding:0 6px;}
+.mx-tot{font-size:12px;font-weight:800;text-align:center;color:var(--ink);padding:0 6px;}
+.mx-tbl tfoot td{font-size:11.5px;font-weight:800;text-align:center;color:var(--ink);border-top:2px solid var(--line);padding-top:6px;}
+.mx-tbl tfoot th.mx-bed{border-top:2px solid var(--line);padding-top:6px;}
+
 
 .irr-mx th.tod{background:var(--forest);color:#fff;}
 .irr-dot{width:18px;height:18px;border-radius:5px;border:0;background:var(--c);cursor:pointer;padding:0;display:block;margin:0 auto;}
@@ -6448,12 +6458,25 @@ function irrMatrixHTML(items,dim,t){
   const [y,m]=irr.month.split('-').map(Number);
   const days=Array.from({length:dim},(_,i)=>i+1), iso=n=>`${irr.month}-${String(n).padStart(2,'0')}`;
   const dow=n=>['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(Date.UTC(y,m-1,n)).getUTCDay()];
-  const head=`<tr><th class="mx-bedh">Bed · crop</th>${days.map(n=>`<th class="mx-dh"><span class="w">${dow(n)}</span><span class="d ${iso(n)===t?'today':''} ${iso(n)===irr.day?'sel':''}">${n}</span></th>`).join('')}</tr>`;
-  const body=list.map(r=>`<tr><th class="mx-bed" style="--k:${irrCat(r.id).color}">${esc(r.bed)}<span>${esc(r.crop||'')}</span></th>${days.map(n=>{ const c=r.cells[iso(n)];
-    if(!c) return `<td><div class="mx-cell empty"></div></td>`;
-    const st=IRR_ST[c.status]||['Scheduled','#6B6B5E'];
-    return `<td><button class="mx-cell has" style="--c:${st[1]}" onclick="irrPickDay('${iso(n)}')" aria-label="${esc(r.bed+' '+iso(n)+' '+st[0])}" title="${esc(r.bed+' · '+st[0]+(c.worker?' · '+c.worker:'')+(c.depth!=null?' · '+c.depth+' in':''))}"><span class="t">${c.depth!=null?esc(c.depth)+' in':esc(st[0])}</span></button></td>`; }).join('')}</tr>`).join('');
-  return `<div class="mx-wrap"><table class="mx-tbl"><thead>${head}</thead><tbody>${body}</tbody></table></div><div class="cal-note">One row per bed, one column per day. Each tile shows the watering depth in its status colour. Tap a tile to open that day below.</div>`;
+  const weekStart=n=>new Date(Date.UTC(y,m-1,n)).getUTCDay()===0 && n>1;
+  const blkOf=b=>String(b).split('-')[0];
+  const dayCount={}; days.forEach(n=>dayCount[n]=0);
+  list.forEach(r=>days.forEach(n=>{ if(r.cells[iso(n)]) dayCount[n]++; }));
+  const head=`<tr><th class="mx-bedh">Bed · crop</th>${days.map(n=>`<th class="mx-dh ${weekStart(n)?'wk':''}"><span class="w">${dow(n)}</span><span class="d ${iso(n)===t?'today':''} ${iso(n)===irr.day?'sel':''}">${n}</span></th>`).join('')}<th class="mx-toth">Total</th></tr>`;
+  let body='', lastBlk='';
+  list.forEach(r=>{
+    const blk=blkOf(r.bed);
+    if(blk!==lastBlk){ lastBlk=blk; const bl=RL_BLOCKS.find(b=>b[0]===blk); const cnt=list.filter(x=>blkOf(x.bed)===blk).length;
+      body+=`<tr class="mx-grp"><th colspan="${dim+2}">${esc(bl?bl[0]+' · '+bl[2]:blk)}<span>${cnt} bed${cnt===1?'':'s'}</span></th></tr>`; }
+    const nW=Object.keys(r.cells).length;
+    body+=`<tr><th class="mx-bed" style="--k:${irrCat(r.id).color}">${esc(r.bed)}<span>${esc(r.crop||'')}</span></th>${days.map(n=>{ const c=r.cells[iso(n)];
+      const wk=weekStart(n)?' wk':'';
+      if(!c) return `<td class="${wk}"><div class="mx-cell empty"></div></td>`;
+      const st=IRR_ST[c.status]||['Scheduled','#6B6B5E'];
+      return `<td class="${wk}"><button class="mx-cell has" style="--c:${st[1]}" onclick="irrPickDay('${iso(n)}')" aria-label="${esc(r.bed+' '+iso(n)+' '+st[0])}" title="${esc(r.bed+' · '+st[0]+(c.worker?' · '+c.worker:'')+(c.depth!=null?' · '+c.depth+' in':''))}"><span class="t">${c.depth!=null?esc(c.depth)+' in':esc(st[0])}</span></button></td>`; }).join('')}<td class="mx-tot">${nW}</td></tr>`;
+  });
+  const foot=`<tr class="mx-sum"><th class="mx-bed">Waterings per day</th>${days.map(n=>`<td class="${weekStart(n)?'wk':''}">${dayCount[n]||''}</td>`).join('')}<td class="mx-tot"></td></tr>`;
+  return `<div class="mx-wrap"><table class="mx-tbl"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div><div class="cal-note">Rows are grouped by block. Each bed shows its watering count for the month, the bottom row counts waterings per day, and each tile shows the depth in its status colour. Tap a tile to open that day below.</div>`;
 }
 function irrToggleDayW(id){ const a=irr.dayWorkers, i=a.indexOf(id); if(i<0) a.push(id); else a.splice(i,1); render(); }
 async function irrAssignAll(){
