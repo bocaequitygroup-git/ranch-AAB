@@ -924,6 +924,46 @@ button.vp-busy-btn:disabled{opacity:.82;}
 .panel .gt-row.is-done .gt-box{display:inline-flex;align-items:center;justify-content:center;flex:none;width:15px;height:15px;border-radius:50%;background:#2E7D32;font-size:0;}
 .panel .gt-row.is-done .gt-box::after{content:'\2713';color:#fff;font-size:10px;font-weight:800;}
 @media (max-width:760px){ #app:has(.bsb-left){height:auto;overflow:visible;} #app:has(.bsb-left)>.wrap{flex:1 0 auto;} .wrap:has(>.bsb-left)>.panel{width:100%;} }
+
+/* ===== compact board layout ===== */
+.hdrrow{display:flex;flex-wrap:wrap;align-items:center;background:var(--paper);border-bottom:1px solid var(--line);}
+.hdrrow>.toolbar{border-bottom:none;flex:0 1 auto;}
+.hdrrow>.legend,.hdrrow>.notice{border:none;background:transparent;padding:3px 12px;}
+.hdrrow>.notice{flex:1 1 260px;text-align:right;color:var(--ink-soft);}
+.alabel{display:none;}
+.astat{padding:3px 9px;} .seg button{padding:5px 10px;}
+.demo-strip{padding:2px 8px;font-size:11px;}
+.topbar{padding:calc(6px + env(safe-area-inset-top,0px)) 12px 6px;}
+.topbar button{padding:5px 9px;font-size:12px;}
+.toolbar{padding:6px 12px;gap:6px;}
+.toolbar select,.toolbar input{padding:6px 9px;}
+.astrip{padding-top:4px;padding-bottom:4px;}
+.legend{padding:4px 12px;gap:8px;font-size:10.5px;}
+.notice{padding:3px 12px;font-size:11px;}
+.mapscroll{padding:8px 10px;}
+.bsum{grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px;margin:0 0 8px;}
+.bsum-t{flex-direction:row;align-items:baseline;gap:6px;padding:4px 10px;border-left-width:4px;}
+.bsum-t b{font-size:16px;}
+.bsum-t span{font-size:10px;}
+.bmap{display:block;columns:300px;column-gap:10px;}
+.bmap-card{break-inside:avoid;display:inline-block;width:100%;margin:0 0 10px;padding:8px 10px 10px;}
+.bmap-card header{margin-bottom:6px;}
+.bgrid{grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:5px;}
+.bt{min-height:74px;padding:17px 6px 5px;}
+.bt .e.plan{display:none;}
+.bopen-h{font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-soft);margin:8px 0 4px;}
+.bgrid+.bopen-h{border-top:1px dashed var(--line);padding-top:7px;}
+.bopen{display:grid;grid-template-columns:repeat(auto-fill,minmax(34px,1fr));gap:4px;}
+.bt.mini{min-height:30px;height:30px;padding:0;border-radius:6px;align-items:center;justify-content:center;}
+.bt.mini .n{position:static;font-size:11px;opacity:.85;}
+.bt.mini .c,.bt.mini .k,.bt.mini .st,.bt.mini .e{display:none;}
+.bt.mini .dots{top:2px;right:2px;gap:1px;} .bt.mini .dots i{width:6px;height:6px;}
+.bt.mini.ph-on{box-shadow:0 -3px 0 #1F3A2E inset;}
+.bt.mini .bar{position:absolute;left:3px;right:3px;bottom:2px;margin:0;height:2px;}
+.panel{width:340px;}
+.panel .card{margin:6px 10px;padding:6px 10px;}
+.panel .card .row{padding:4px 0;}
+.panelhead{padding:8px 12px;}
 </style>
 </head>
 <body><div id="app"></div>
@@ -2264,12 +2304,9 @@ function boardScreen(){
         </div>
         <select onchange="setYear(this.value)" aria-label="Planning year">${YEAR_OPTIONS.map(y=>`<option value="${y}" ${y===ui.year?'selected':''}>${y}</option>`).join('')}</select>
       </div>
-      ${assignStrip()}
-      ${boardSummary()}
-      ${filterBar()}
+      <div class="hdrrow">${assignStrip()}${filterBar()}</div>
       ${bedSearchResults()}
-      ${noticeStrip()}
-      <div class="legend">${legendHTML()}</div>
+      <div class="hdrrow hdrinfo"><div class="legend">${legendHTML()}</div>${noticeStrip()}</div>
       <div class="mapscroll">${mapSVG()}</div>
     </div>
     <div class="panel ${ui.selectedBed?'':'closed'}">${ui.selectedBed?panelHTML():''}</div>
@@ -2299,6 +2336,12 @@ function filterBar(){
   const list=FILTERS.filter(([k])=>k!=='EXCEPTION'||n.EXCEPTION>0||ui.filter==='EXCEPTION');
   return `<div class="toolbar astrip"><span class="alabel">Bed map status</span><span class="qsub" style="margin-right:6px;"><b style="color:var(--ink);font-size:15px;">${n.ALL}</b> total locations</span><div class="seg" style="flex-wrap:wrap;">${list.map(([k,l])=>`<button class="${ui.filter===k?'active':''}" onclick="setFilter('${k}')">${l}${k==='ALL'?'':`<span class="n">${n[k]||0}</span>`}</button>`).join('')}</div></div>`;
 }
+function boardSummary(){
+  const n=filterCounts(gridBeds().map(bedView));
+  const t=(l,k,c)=>`<div class="bsum-t" style="--c:${c}"><b>${n[k]||0}</b><span>${l}</span></div>`;
+  return ''; /* counts live in the Bed map status chips */
+  return `<div class="bsum">${t('Occupied','OCCUPIED','#2E7D32')}${t('Proposed','PROPOSED','#C77700')}${t('Available','AVAILABLE','#3A78C9')}${t('Post-harvest','POST_HARVEST','#7B5EA7')}${t('Not verified','UNVERIFIED','#8A8A80')}</div>`;
+}
 function noticeStrip(){
   const views=gridBeds().map(bedView), b=state.board, m=b.error?'':boardNotice(views);
   if(m) return `<div class="notice">${m}</div>`;
@@ -2315,12 +2358,15 @@ function mapSVG(){   /* name kept for callers: draws one card per block, each be
     const beds=grid.filter(b=>b.blockId===blk);
     const views=beds.map(b=>bedView(b));
     const occN=views.filter(v=>bedState(v)==='OCCUPIED').length, propN=views.filter(v=>bedState(v)==='PROPOSED').length;
-    const tiles=beds.map((b,i)=>bedTileHTML(views[i])).join('');
-    return `<section class="bmap-card"><header><b>${esc(BLOCK_LABELS[blk]||blk)}</b><span>${beds.length} beds · ${occN} occupied${propN?' · '+propN+' proposed':''} · ${beds.length-occN} open</span></header><div class="bgrid">${tiles}</div></section>`;
+    const isAct=i=>{ const s2=bedState(views[i]); return s2==='OCCUPIED'||s2==='PROPOSED'; };
+    const act=beds.map((b,i)=>isAct(i)?bedTileHTML(views[i]):'').join('');
+    const open=beds.map((b,i)=>isAct(i)?'':bedTileHTML(views[i],true)).join('');
+    const openN=beds.length-occN-propN;
+    return `<section class="bmap-card"><header><b>${esc(BLOCK_LABELS[blk]||blk)}</b><span>${beds.length} beds · ${occN} occupied${propN?' · '+propN+' proposed':''} · ${openN} open</span></header>${act?`<div class="bgrid">${act}</div>`:''}${open?`<div class="bopen-h">Open beds (${openN})</div><div class="bopen">${open}</div>`:''}</section>`;
   }).join('')}</div>`;
 }
 /* One bed as an HTML tile. Same state, colour and search-dimming rules as the earlier SVG tiles; markers are CSS dots and chips. */
-function bedTileHTML(v){
+function bedTileHTML(v,compact){
   const match=bedMatches(v), st=bedState(v), has=st==='OCCUPIED', prop=st==='PROPOSED', ph=st==='POST_HARVEST', pr=prop?v.proposals[0]:null;
   const qf=bedFill(v);
   const fill=has?qf:(ph?(phTile(v).started?POST_HARVEST_ACTIVE_FILL:POST_HARVEST_FILL):st==='UNVERIFIED'?UNVERIFIED_FILL:ui.overlay==='queue'?(qf!=='transparent'?qf:(prop?PROPOSED_FILL:qf)):(prop?PROPOSED_FILL:'#EEE'));
@@ -2348,8 +2394,8 @@ function bedTileHTML(v){
   const covObj=(v.postHarvest&&v.postHarvest.coverMix)||(v.coverPlan&&v.coverPlan.openNow?v.coverPlan:null);
   const cov=(match&&covObj&&covObj.openNow&&covObj.label)?`<div class="k" style="font-size:9.5px;opacity:.85;">${esc(covObj.label)}</div>`:'';
   const sel=ui.selectedBed===v.id, short=has&&v.shortfall;
-  const cls=['bt',sel?'sel':'',short?'short':'',match?'':'dim'].join(' ');
-  return `<div class="${cls}" data-bed="${esc(v.id)}" role="button" tabindex="0" style="background:${fill};color:${tc};" title="${esc(v.id+' · '+(v.cohortId||pr&&pr.cohortId||'no crop'))}"><span class="n">${esc(String(v.id).split('-')[1]||v.id)}</span><div class="dots">${dots}</div>${body}${cov}${plannedChip}${bar}</div>`;
+  const cls=['bt',compact?'mini':'',ph&&pt&&pt.started?'ph-on':'',sel?'sel':'',short?'short':'',match?'':'dim'].join(' ');
+  return `<div class="${cls}" data-bed="${esc(v.id)}" role="button" tabindex="0" style="background:${fill};color:${tc};" title="${esc(v.id+' · '+(v.cohortId||pr&&pr.cohortId||'no crop')+(plan&&!has?' · plan '+(v.plan.cohortId||v.plan.cropId):'')+(compact&&pt&&pt.total?' · '+(pt.started?pt.done+'/'+pt.total+' done':pt.open+' open'):''))}"><span class="n">${esc(String(v.id).split('-')[1]||v.id)}</span><div class="dots">${dots}</div>${body}${cov}${plannedChip}${bar}</div>`;
 }
 function attachMapEvents(){ document.querySelectorAll('[data-bed]').forEach(el=>{ el.addEventListener('click', ()=>selectBed(el.dataset.bed)); }); }
 
