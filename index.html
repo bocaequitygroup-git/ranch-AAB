@@ -395,6 +395,15 @@ body{margin:0;background:var(--sand);color:var(--ink);font-family:'Archivo',syst
 .cal-bed{padding:6px 0;border-top:1px solid var(--line);}
 .cal-bed:first-of-type{border-top:0;}
 .cal-alloc{background:color-mix(in srgb,#E8C766 14%,transparent);border-radius:8px;padding:8px;}
+.cal-stat{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0;}
+.cal-line{font-size:12px;color:var(--ink);margin-top:2px;}
+.cal-key-box{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;background:var(--paper);}
+.cal-key-h{font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-soft);margin-bottom:6px;}
+.cal-key-row{display:grid;grid-template-columns:12px 210px 1fr;gap:8px;align-items:baseline;font-size:12.5px;padding:3px 0;}
+.cal-key-row i{width:10px;height:10px;border-radius:50%;display:inline-block;align-self:center;}
+.cal-key-row span{color:var(--ink-soft);}
+.cal-key-note{font-size:11.5px;color:var(--ink-soft);margin-top:6px;}
+@media (max-width:760px){.cal-key-row{grid-template-columns:12px 1fr;}.cal-key-row span{grid-column:2;}}
 .irr-nav-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;font-size:12.5px;}
 .irr-nav-row.on{background:color-mix(in srgb,var(--forest) 12%,var(--paper));font-weight:700;}
 .irr-nav-row i{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none;}
@@ -6439,7 +6448,7 @@ function calIsCover(w){
 const CAL_LOC={FIELD:['#E4F1E5','#2E7D32','Open field'],GREENHOUSE:['#E3EEF9','#1565C0','Greenhouse']};
 const CAL_KIND={prop:'Sow',plant:'Plant',open:'Harvest',close:'Close',cover:'Opens',coverEnd:'Closes'};
 const CAL_KCOL={prop:'#3A78C9',plant:'#2E7D32',open:'#2E7D32',close:'#C77700',cover:'#7D7F2A',coverEnd:'#A9AB55'};
-const CAL_FLAG={shift:'#8E44AD',outside:'#C62828'}, CAL_FLAG_LBL={shift:'Not the planned date',outside:'Outside allowable window'};
+const CAL_FLAG={shift:'#D97706',outside:'#C62828'}, CAL_FLAG_LBL={shift:'Date shifted',outside:'Outside allowable window'};
 const CAL_TABCOL={prop:'#3A78C9',plant:'#7A5C2E',harv:'#2E7D32',cover:'#7D7F2A'};
 const calFull=iso=>new Date(iso+'T00:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
 const calLong=iso=>new Date(iso+'T00:00:00Z').toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
@@ -6503,7 +6512,7 @@ function calEventsRaw(tab){
   (calState.data||[]).forEach(w=>{ if(f!=='ALL'&&w.loc!==f) return;
     const cover=calIsCover(w);
     if(cover!==(tab==='cover')) return;     /* cover crops appear ONLY on the Cover crops tab; cash crops never appear there */
-    const c=calWave(w), who=`${w.crop||w.id}${w.cohortId?' · '+w.cohortId:''}`, base={loc:w.loc,crop:w.name,cid:w.crop,pd:w.plannedPlant||w.plant,cohortId:w.cohortId||'',bedId:w.bedId||'',blockId:w.blockId||'',wave:w.wave||''},
+    const c=calWave(w), who=`${w.crop||w.id}${w.cohortId?' · '+w.cohortId:''}`, base={loc:w.loc,crop:w.name,cid:w.crop,pd:w.plannedPlant||w.plant,cohortId:w.cohortId||'',bedId:w.bedId||'',blockId:w.blockId||'',wave:w.wave||'',basis:w.basis||'',win:w.windowRange||''},
       tag=w.basis?` · ${w.basis==='VERIFIED'?'actual planting':'scheduled planting'} (planned ${calFull(w.plannedPlant)})`:'',
       flag=w.windowState==='OUTSIDE'?'outside':(w.basis&&(w.varianceDays||0)!==0?'shift':''), nd=Math.abs(w.varianceDays||0),
       when=w.basis==='VERIFIED'?'Planted':'Scheduled to plant', off=nd?`${nd} day${nd===1?'':'s'} ${w.varianceDays>0?'late':'early'}`:'on a different date',
@@ -6547,15 +6556,6 @@ function calBedRows(e){
     out.push({x:{bedId:pr.recommendedBed,key:'SHORT',cohortId:pr.cohortId||''},act:'',sh:true}); }));
   return out;
 }
-function calPlantStatus(e,rows){
-  const t=calToday(), n=rows.filter(r=>!r.sh&&r.x.key==='PLANTED').length;
-  if(rows.length&&n===rows.filter(r=>!r.sh).length&&n) return 'Planted';
-  if(n) return 'Partly planted';
-  if(e.flag==='shift') return 'Shifted';
-  if(e.d===t) return 'Due today';
-  if(e.d<t) return 'Past due';
-  return 'Planned';
-}
 function calBedRowHTML(r){
   const x=r.x, STATE={PLANNED:'Committed · no cohort',ASSIGNED:'Cohort set · not planted',PLANTED:'Planted',NOT_RELEASED:'Not released',SHORT:'Shortlisted · not committed'};
   let action='';
@@ -6574,7 +6574,47 @@ function calBedsHTML(e,rows){
   const ctx=PLAN_BLOCKS.map(b=>state.pp[ppKey(ui.pYear,b)]).filter(c=>c&&c.error);
   if(ctx.length) return `<div class="cal-beds"><div class="cal-align warn">Bed allocation could not be loaded: ${esc(ctx[0].error)}</div></div>`;
   if(!rows.length) return `<div class="cal-beds cal-alloc"><span class="cal-tag cal-tag-warn">Bed allocation required</span><div class="note">No beds assigned for ${esc(e.crop)} on this date. Allocate available or shortlisted beds in Bed layout, then assign the planting activity.</div><div style="display:flex;gap:6px;flex-wrap:wrap">${PLAN_BLOCKS.filter(b=>b!=='Z5').map(b=>`<button class="btn btn-outline" style="width:auto;margin:0" onclick="calGoAllocate('${b}')">Allocate in ${esc(BLOCK_LABELS[b])}</button>`).join('')}</div></div>`;
-  return `<div class="cal-beds"><div class="cal-beds-h"><b>Status: ${esc(calPlantStatus(e,rows))}</b> · ${rows.length} bed${rows.length===1?'':'s'}</div>${rows.map(calBedRowHTML).join('')}</div>`;
+  const st=calPlantState(e,rows);
+  return `<div class="cal-beds"><div class="cal-beds-h">${st.n} bed${st.n===1?'':'s'} allocated · ${st.v} planted · ${st.rem} remaining</div>${rows.map(calBedRowHTML).join('')}</div>`;
+}
+/* ---- Planting status colours (planting only; bed readiness never changes these) ----
+ * Priority when several apply: Outside window > Date shifted > Partly planted > Planted > Past due > Planned.
+ * Planted (green) is set only when every committed bed has a VERIFIED planting (cohort Actual_DOB set by verify-planting).
+ * A cohort, a bed allocation or an assigned activity never makes a planting green. */
+const CAL_PSTAT={
+  planned:{l:'Planned',c:'#1F6FB5',sym:'●',d:'Scheduled for this date; planting not yet verified.'},
+  planted:{l:'Planted',c:'#2E7D32',sym:'✓',d:'Planting completed and verified. Never set by a cohort, bed allocation or assigned activity.'},
+  shift:{l:'Date shifted',c:'#D97706',sym:'↔',d:'Planted or rescheduled on a different date than originally planned. Shows both dates.'},
+  outside:{l:'Outside allowable window',c:'#C62828',sym:'⚠',d:"Planting date falls outside the crop's permitted window. Shows the window and the scheduled date."},
+  partly:{l:'Partly planted',c:'#7B3FA0',sym:'◐',d:'Some allocated beds planted, others still outstanding. Shows planted and remaining counts.'},
+  pastdue:{l:'Past due',c:'#7A7A72',sym:'!',d:'Planned date has passed and planting is not complete.'}
+};
+const CAL_PSTAT_ORDER=['planned','planted','shift','outside','partly','pastdue'];
+function calBedVerified(x){ const p=parseLocationId(x.bedId); const list=(p&&xb.byKey[locKey(p)])||[]; const c=list.find(c=>c.cohortId===x.cohortId); return !!(c&&c.actualDob); }
+function calPlantState(e,rows){
+  const committed=rows.filter(r=>!r.sh), n=committed.length, v=committed.filter(r=>calBedVerified(r.x)).length;
+  const t=calToday(), due=String(e.pd||e.d||'').slice(0,10);
+  const verifiedAll = n>0 ? v===n : e.basis==='VERIFIED';
+  const partly = n>0 && v>0 && v<n;
+  let primary;
+  if(e.flag==='outside') primary='outside';
+  else if(e.flag==='shift') primary='shift';
+  else if(partly) primary='partly';
+  else if(verifiedAll) primary='planted';
+  else if(due && due<t) primary='pastdue';
+  else primary='planned';
+  return {primary,n,v,rem:n-v,verifiedAll,partly};
+}
+function calColorOf(e){
+  if(e.k!=='plant') return e.flag?CAL_FLAG[e.flag]:CAL_KCOL[e.k];
+  return CAL_PSTAT[calPlantState(e,calBedRows(e)).primary].c;
+}
+function calSymOf(e){
+  if(e.k==='plant') return CAL_PSTAT[calPlantState(e,calBedRows(e)).primary].sym+' ';
+  return e.flag==='outside'?'⚠ ':e.flag==='shift'?'↔ ':'';
+}
+function calStatusKeyHTML(){
+  return `<div class="cal-key-box"><div class="cal-key-h">Planting status</div>${CAL_PSTAT_ORDER.map(k=>`<div class="cal-key-row"><i style="background:${CAL_PSTAT[k].c}"></i><b>${CAL_PSTAT[k].sym} ${CAL_PSTAT[k].l}</b><span>${CAL_PSTAT[k].d}</span></div>`).join('')}<div class="cal-key-note">When more than one applies, the most important colour shows: outside window, then date shifted, then partly planted, then planted, then past due, then planned. Bed readiness (Not released, Cohort set and so on) is shown on each bed and never changes a planting's colour.</div></div>`;
 }
 function calIsNoBed(e){ return !!(calState.missSet&&calState.missSet.has(e.cid+'|'+e.pd)); }
 function calGapOK(e){ const g=ui.calGap||'ALL'; if(g==='NOBED') return calIsNoBed(e); if(g==='SHIFT') return e.flag==='shift'; return true; }
@@ -6600,11 +6640,29 @@ function calPick(d){ ui.calDay=d; render(); }
 function calCSV(){ const rows=[['Date','Event','Crop','Location','Details','Flag']].concat(calEvents(ui.calTab||'prop').map(e=>[e.d,e.t,e.crop,CAL_LOC[e.loc][2],e.sub,e.flag?CAL_FLAG_LBL[e.flag]+': '+e.why:'']));
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n')],{type:'text/csv'})); a.download='production-calendar-'+(ui.calTab||'prop')+'.csv'; a.click(); }
 function calSetView(v){ ui.calView=v; render(); }
-function calItem(e){ const c=CAL_LOC[e.loc], kc=e.flag?CAL_FLAG[e.flag]:CAL_KCOL[e.k], isCov=e.k==='cover'||e.k==='coverEnd';
-  const rows=isCov?[]:calBedRows(e);
+function calItem(e){ const c=CAL_LOC[e.loc], isCov=e.k==='cover'||e.k==='coverEnd', isPlant=e.k==='plant';
+  const rows=(isCov)?[]:calBedRows(e);
+  const st=isPlant?calPlantState(e,rows):null;
+  const kc=isPlant?CAL_PSTAT[st.primary].c:(e.flag?CAL_FLAG[e.flag]:CAL_KCOL[e.k]);
   const bedChip=e.bedId?`<span class="cal-tag">Bed ${esc(e.bedId)}</span>`:rows.length?`<span class="cal-tag">${rows.length} bed${rows.length===1?'':'s'}</span>`:calIsNoBed(e)?'<span class="cal-tag cal-tag-warn">No bed plan</span>':'<span class="cal-tag">Bed not in feed</span>';
   const ids=isCov?'':`<div class="cal-ids">${e.cohortId?`<span class="cal-tag">${esc(e.cohortId)}</span>`:''}${bedChip}</div>`;
-  return `<div class="cal-item" style="--c:${kc};--lc:${c[1]}"><div class="kind">${esc(e.t)}</div><div class="nm">${esc(e.crop)}</div>${ids}<div class="sb">${isCov?'<span class="cal-tag cal-tag-cover">Post-harvest step · not a cash crop</span>':`<span class="loc">${c[2]}</span>`}${esc(e.sub)}</div>${e.flag?`<div class="cal-flag" style="--f:${CAL_FLAG[e.flag]}"><b>${CAL_FLAG_LBL[e.flag]}</b>${esc(e.why)}</div>`:''}${isCov?'':calBedsHTML(e,rows)}</div>`; }
+  let statusRow='', detail='';
+  if(isPlant){
+    const set=[st.primary];
+    if(st.verifiedAll&&st.primary!=='planted') set.push('planted');
+    if(st.partly&&st.primary!=='partly') set.push('partly');
+    if(e.flag==='shift'&&st.primary!=='shift') set.push('shift');
+    if(e.flag==='outside'&&st.primary!=='outside') set.push('outside');
+    statusRow=`<div class="cal-stat">${set.map(k=>`<span class="cal-tag" style="color:${CAL_PSTAT[k].c};background:color-mix(in srgb,${CAL_PSTAT[k].c} 14%,transparent)">${CAL_PSTAT[k].sym} ${CAL_PSTAT[k].l}</span>`).join('')}</div>`;
+    const lines=[];
+    if(e.flag==='shift') lines.push(`Planned ${calFull(e.pd)} → ${e.basis==='VERIFIED'?'actual':'rescheduled'} ${calFull(e.d)}`);
+    if(e.flag==='outside') lines.push(`Allowable window: ${esc(e.win||'see Open Field Operation')} · scheduled ${calFull(e.d)}`);
+    if(st.n) lines.push(`${st.v} of ${st.n} bed${st.n===1?'':'s'} planted · ${st.rem} remaining`);
+    if(e.flag&&e.why) lines.push(esc(e.why));
+    detail=lines.map(l=>`<div class="cal-line">${l}</div>`).join('');
+  }
+  const flagBox=(!isPlant&&e.flag)?`<div class="cal-flag" style="--f:${CAL_FLAG[e.flag]}"><b>${CAL_FLAG_LBL[e.flag]}</b>${esc(e.why)}</div>`:'';
+  return `<div class="cal-item" style="--c:${kc};--lc:${c[1]}"><div class="kind">${esc(e.t)}</div><div class="nm">${esc(e.crop)}</div>${ids}${statusRow}${detail}<div class="sb">${isCov?'<span class="cal-tag cal-tag-cover">Post-harvest step · not a cash crop</span>':`<span class="loc">${c[2]}</span>`}${esc(e.sub)}</div>${flagBox}${isCov?'':calBedsHTML(e,rows)}</div>`; }
 const CAL_PMODE_TAB={calprop:'prop',calplant:'plant',calharv:'harv',calcover:'cover'};
 function calScreen(){
   if(CAL_PMODE_TAB[ui.pMode]) ui.calTab=CAL_PMODE_TAB[ui.pMode];   /* keep ui.calTab in step with whichever sub-tab navigated here */
@@ -6632,7 +6690,7 @@ function calScreen(){
   ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].forEach(d=>cells+=`<div class="cal-dow">${d}</div>`);
   for(let i=0;i<first;i++) cells+='<div class="cal-cell empty"></div>';
   for(let d=1;d<=dim;d++){ const iso=`${ui.calMonth}-${String(d).padStart(2,'0')}`, ev=by[iso]||[];
-    cells+=`<button class="cal-cell ${ev.length?'has':''} ${iso===t?'today':''} ${iso===selDay?'sel':''}" onclick="calPick('${iso}')"><span class="d">${d}</span>${ev.slice(0,2).map(e=>`<div class="cal-chip" style="--c:${e.flag?CAL_FLAG[e.flag]:CAL_KCOL[e.k]}" title="${esc(e.t+' · '+e.crop+(e.why?' · '+e.why:''))}">${e.flag==='outside'?'⚠ ':e.flag==='shift'?'↔ ':''}${CAL_KIND[e.k]} ${esc(e.crop)}</div>`).join('')}${ev.length>2?`<div class="cal-more">+${ev.length-2} more</div>`:''}</button>`; }
+    cells+=`<button class="cal-cell ${ev.length?'has':''} ${iso===t?'today':''} ${iso===selDay?'sel':''}" onclick="calPick('${iso}')"><span class="d">${d}</span>${ev.slice(0,2).map(e=>`<div class="cal-chip" style="--c:${calColorOf(e)}" title="${esc(e.t+' · '+e.crop+(e.why?' · '+e.why:''))}">${calSymOf(e)}${CAL_KIND[e.k]} ${esc(e.crop)}</div>`).join('')}${ev.length>2?`<div class="cal-more">+${ev.length-2} more</div>`:''}</button>`; }
   const monthBody=`<div class="cal-grid">${cells}</div>`+(selDay&&selDay.slice(0,7)===ui.calMonth?`<div class="cal-day-h">${calLong(selDay)}</div>${by[selDay]?by[selDay].map(calItem).join(''):'<div class="card">Nothing scheduled.</div>'}`:'');
   const agendaBody=days.length?days.map(d=>`<div class="cal-agenda-d">${calLong(d)}</div>${by[d].map(calItem).join('')}`).join(''):'<div class="card">Nothing scheduled this month.</div>';
   const seg=(items,cur,fn)=>`<div class="seg">${items.map(([k,l])=>`<button class="${cur===k?'active':''}" onclick="${fn}('${k}')">${l}</button>`).join('')}</div>`;
@@ -6640,7 +6698,7 @@ function calScreen(){
   const viewSeg=seg([['month','Month'],['agenda','Agenda']],view,'calSetView');
   const dot=(c,l)=>`<span><i style="background:${c}"></i>${l}</span>`;
   const flagLeg=tab==='cover'?'':dot(CAL_FLAG.shift,'↔ Planted / scheduled on a different date than planned')+dot(CAL_FLAG.outside,'⚠ Outside the allowable planting window');
-  const leg=(tab==='harv'?dot(CAL_KCOL.open,'Harvest window opens')+dot(CAL_KCOL.close,'Harvest window closes'):tab==='prop'?dot(CAL_KCOL.prop,'Start propagation'):tab==='cover'?dot(CAL_KCOL.cover,'SOP window opens (mix set by harvest termination date)')+dot(CAL_KCOL.coverEnd,'SOP window closes'):dot(CAL_KCOL.plant,'Planting (DOB)'))+flagLeg;
+  const leg=(tab==='harv'?dot(CAL_KCOL.open,'Harvest window opens')+dot(CAL_KCOL.close,'Harvest window closes'):tab==='prop'?dot(CAL_KCOL.prop,'Start propagation'):tab==='cover'?dot(CAL_KCOL.cover,'SOP window opens (mix set by harvest termination date)')+dot(CAL_KCOL.coverEnd,'SOP window closes'):CAL_PSTAT_ORDER.map(k=>dot(CAL_PSTAT[k].c,CAL_PSTAT[k].sym+' '+CAL_PSTAT[k].l)).join(''))+(tab==='plant'?'':flagLeg);
   const coverSop=tab==='cover'?`<div class="cal-align ok" style="margin-bottom:10px"><div class="h">Ngapori Ranch Cover Crop SOP</div><div class="r" style="display:block;line-height:1.5">Cover cropping is a mandatory post-harvest sequence, not a planting. After the final harvest the manager terminates the cohort (<b>ACT_053</b>), then: <b>Field cleanup</b> ACT_037 Pull plastic &amp; drip tape, ACT_038 Mow residue, ACT_039 Till &amp; incorporate; <b>Cover establishment</b> ACT_041 Prep cover beds, ACT_042 Pack seedbed, ACT_043 Plant cover crop, ACT_044 Water cover crop; then the <b>Manager verification gate</b> (Rule R11) releases the bed to AVAILABLE.<br>${COVER_SOP.map(w=>`<b>${w.name} (${coverSopLbl(w.from)} \u2013 ${coverSopLbl(w.to)}):</b> ${esc(w.label)}. ${esc(w.purpose)}`).join('<br>')}<br><b>Rule R16 Override:</b> a late-fall bed going straight to bare-soil prep or a secondary cash crop can skip ACT_041\u2013044 with a written log entry. Cover crops have no propagation, planting wave or harvest, so they never appear on the other calendars.</div></div>`:'';
   const kindCount={}, flagCount={shift:0,outside:0};
   inMonth.forEach(e=>{ kindCount[e.k]=(kindCount[e.k]||0)+1; if(e.flag) flagCount[e.flag]=(flagCount[e.flag]||0)+1; });
@@ -6655,7 +6713,7 @@ function calScreen(){
   const nBed=rawTab.filter(calIsNoBed).length, nShift=rawTab.filter(e=>e.flag==='shift').length;
   const gapBtn=(k,l,n,dis)=>`<button class="${gap===k?'active':''}" ${dis?'disabled title="Bed plan check has not loaded yet"':''} onclick="calSetGap('${k}')">${l} (${n})</button>`;
   const gapBar=tab==='cover'?'':`<div class="irr-tabs seg cal-gap">${gapBtn('ALL','All',rawTab.length)}${gapBtn('NOBED','No bed plan',nBed,!calState.missSet)}${gapBtn('SHIFT','Date shifted',nShift)}</div><div class="cal-note" style="margin:-4px 0 8px">Counts cover every planting on this calendar across all months. The filter applies to the calendar, agenda and CSV.</div>`;
-  const common=`<div class="cal-cards">${cards}</div>${topBar}${gapBar}${alignBlock}${insight?`<div class="cal-insight">${insight}</div>`:''}`;
+  const common=`<div class="cal-cards">${cards}</div>${topBar}${gapBar}${alignBlock}${insight?`<div class="cal-insight">${insight}</div>`:''}${tab==='plant'?calStatusKeyHTML():''}`;
   if(view==='agenda'){
     return shell(`${common}${viewTabs}${navBarP}${agendaBody}${noteHTML}`);
   }
