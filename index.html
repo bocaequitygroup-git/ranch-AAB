@@ -2441,7 +2441,7 @@ function goBoard(){ ui.screen='board'; render(); }
 function loginScreen(){
   return `<div class="loginwrap login-card">
     <div class="login-brand">
-      <div class="login-mark" aria-hidden="true">N</div>
+      ${RANCH_LOGO_URL?`<img class="vp-logo" src="${esc(RANCH_LOGO_URL)}" alt="Ngapori Ranch">`:'<div class="login-mark" aria-hidden="true">N</div>'}
       <h1>Ngapori Ranch <span>(VPOS AAB)</span></h1>
       <p>Activity Assignment Board</p>
     </div>
@@ -5192,13 +5192,14 @@ function lbCsv(){
  * modify-planting-layout / reset-planting-plan / mark-crop-planted / mark-bed-planted / mark-harvest-complete /
  * apply-cover-crop / get-rotation-plan / edit-rotation / approve-rotation) once those exist server-side. */
 const PLAN_TABS=[
-  {k:'calendar',label:'Production Calendars',views:[['calprop','Propagation'],['calplant','Planting'],['calharv','First-harvest windows'],['calcover','Cover crops'],['irrigation','Irrigation calendar']]},
-  {k:'infra',label:'Infrastructure & Crop Groups',views:[['infra','Block layout'],['rotation','Rotation editor'],['cropref','Crop profile'],['addcrop','Add crop']]},
-  {k:'ofo',label:'Operation Planner',views:[['operation','Schedule editor'],['newactivity','Activity reference']]},
-  {k:'plan',label:'Bed Planting Plan',views:[['smart','Smart allocation'],['plan','Bed layout'],['sheet','Bed plan sheet']]},
-  {k:'cohorts',label:'Cohorts',views:[['cohorts','Cohort production'],['assigncohort','Assign cohorts'],['exec','Planting execution'],['harvest','Harvest']]},
-  {k:'beds',label:'Bed Status Board',views:[['bedboard','Bed status']]},
-  {k:'post',label:'Post-Harvest & Cover Crop',views:[['postharvest','Turnover & cover crop']]}
+  {k:'infra',label:'1 Crops & layout',views:[['infra','Block layout'],['rotation','Rotation editor'],['cropref','Crop profile'],['addcrop','Add crop']]},
+  {k:'ofo',label:'2 Operation planner',views:[['operation','Schedule editor'],['newactivity','Activity reference']]},
+  {k:'calendar',label:'3 Production calendars',views:[['calprop','Propagation'],['calplant','Planting'],['calharv','First-harvest windows'],['calcover','Cover crops']]},
+  {k:'plan',label:'4 Bed planting plan',views:[['smart','Smart allocation'],['plan','Bed layout'],['sheet','Bed plan sheet']]},
+  {k:'cohorts',label:'5 Cohorts',views:[['cohorts','Cohort production'],['assigncohort','Assign cohorts'],['exec','Planting execution'],['harvest','Harvest']]},
+  {k:'irr',label:'Irrigation calendar',irr:true,views:[['irrigation','Irrigation calendar']]},
+  {k:'beds',label:'Bed Status Board',field:true,views:[['bedboard','Bed status']]},
+  {k:'post',label:'Post-Harvest & Cover Crop',field:true,views:[['postharvest','Turnover & cover crop']]}
 ];
 const PLAN_MODES=PLAN_TABS.reduce((a,t)=>a.concat(t.views),[]);   /* flat [mode,label] list; the tab strip is built from PLAN_TABS */
 /* CROP_MASTER: crop-identity master, reconciled per the ranch's authority model:
@@ -6456,24 +6457,37 @@ const calToday=()=>new Date().toISOString().slice(0,10);
 const calState={data:null,busy:false,error:null,counts:null,raw:null,hidden:[],missing:[],ofoSet:null,source:null,align:null,alignErr:null,missSet:null};
 async function loadCalendar(force){
   if(calState.busy||(calState.data&&!force)) return;
-  calState.busy=true; calState.error=null; render();
+  const hadData=!!calState.data;
+  calState.busy=true; calState.error=null; if(!hadData) render();
+  let changed=!hadData;
   try{
-    if(IS_DEMO){ calState.raw=null; calState.hidden=[]; calState.data=CAL_DATA.map(w=>Object.assign({loc:'FIELD'},w)); }
-    else{ const r=await apiCall('get-production-calendar'); calState.raw=r.plantings||[]; calState.counts=r.counts||null; calState.source=r.source||null;
-      if(calState.source==='Open Field Operation'){   /* the feed itself reads only Open Field Operation: use it as is */
-        calState.ofoSet=new Set(calState.raw.map(w=>w.crop+'|'+(w.plannedPlant||w.plant))); calState.missing=[];
-        calState.hidden=calState.raw.filter(w=>w.loc!=='FIELD'); calState.data=calState.raw.filter(w=>w.loc==='FIELD');
-      }else{ await calVerifyOFO(); calRebuild(); }   /* older backend still sending Master Calendar slots: re-verify against Open Field Operation */
-      if(r.unmatched&&r.unmatched.length) toast('Calendar: no CROP_REFERENCE match for '+r.unmatched.join(', '));
-      calLoadAlignment(); }
-  }catch(err){ calState.error=err.message||'Could not load the production calendar.'; }
-  calState.busy=false; render();
+    if(IS_DEMO){ calState.raw=null; calState.hidden=[]; calState.data=CAL_DATA.map(w=>Object.assign({loc:'FIELD'},w)); changed=true; }
+    else{
+      const r=await apiCall('get-production-calendar');
+      /* A background refresh that returns the same feed changes nothing on screen: no rebuild, no repaint. */
+      const sg=JSON.stringify([r.plantings||[], r.counts||null, r.source||null]);
+      if(sg!==calState.sig||!calState.data){
+        calState.sig=sg; changed=true;
+        calState.raw=r.plantings||[]; calState.counts=r.counts||null; calState.source=r.source||null;
+        if(calState.source==='Open Field Operation'){
+          calState.ofoSet=new Set(calState.raw.map(w=>w.crop+'|'+(w.plannedPlant||w.plant))); calState.missing=[];
+          calState.hidden=calState.raw.filter(w=>w.loc!=='FIELD'); calState.data=calState.raw.filter(w=>w.loc==='FIELD');
+        }else{ await calVerifyOFO(); calRebuild(); }
+        if(r.unmatched&&r.unmatched.length) toast('Calendar: no CROP_REFERENCE match for '+r.unmatched.join(', '));
+      }
+      calLoadAlignment();
+    }
+  }catch(err){ calState.error=err.message||'Could not load the production calendar.'; changed=true; }
+  calState.busy=false; if(changed) render();
 }
 /* Pipeline alignment: Open Field Operation -> BED_PLANTING_PLAN -> COHORT_PRODUCTION (and the wave plan). Read-only audit from
  * 'get-open-field-validation'. It never blocks the calendar: if the action is unavailable the calendar still shows. */
 async function calLoadAlignment(){
-  calState.align=null; calState.alignErr=null; calState.missSet=null;
-  try{ const a=await apiCall('get-open-field-validation',{}); calState.align=a; calState.missSet=new Set(a.missingKeys||[]); }
+  const prev=calState.align?JSON.stringify(calState.align):null;
+  calState.alignErr=null;
+  try{ const a=await apiCall('get-open-field-validation',{}); const sg=JSON.stringify(a);
+    if(sg===prev&&calState.align) return;            /* unchanged: keep what is on screen */
+    calState.align=a; calState.missSet=new Set(a.missingKeys||[]); }
   catch(e){ calState.alignErr=(e&&e.message)||'action unavailable'; }
   render();
 }
@@ -6485,7 +6499,7 @@ function calAlignHTML(){
   const row=(l,x)=>{ if(!x) return ''; const other=Math.max(0,(x.checked||0)-(x.ok||0)-(x.notInOfo||0)); return `<span><b>${l}</b> ${x.ok} of ${x.checked} match${x.notInOfo?` · <em>${x.notInOfo} not in Open Field Operation</em>`:''}${other?` · <em title="Checked, but neither matched nor reported as missing from Open Field Operation. The validator sends no reason for these rows.">${other} unclassified</em>`:''}</span>`; };
   const bad=(a.issues||[]).filter(i=>i.severity==='error');
   const head=a.errorCount?`${a.errorCount} bed plan, cohort or wave row(s) are not in Open Field Operation`:'Bed plan, cohorts and wave plan all follow Open Field Operation';
-  return `<div class="cal-align ${a.errorCount?'bad':'ok'}"><div class="h">${head}${a.missingPlantings?` · ${a.missingPlantings} planting(s) below have no bed plan yet`:''}</div><div class="r">${row('Bed plan',c.BED_PLANTING_PLAN)}${row('Cohorts',c.COHORT_PRODUCTION)}${row('Wave plan',c.PRODUCTION_WAVE_PLAN)}</div>${bad.length?`<details><summary>Show all ${bad.length} issue${bad.length===1?'':'s'}</summary><div style="max-height:260px;overflow:auto">${bad.map(i=>`<div class="i">${esc(i.message)}</div>`).join('')}</div></details>`:''}</div>`;
+  return `<div class="cal-align ${a.errorCount?'bad':'ok'}"><div class="h">${head}${a.missingPlantings?` · ${a.missingPlantings} planting(s) below have no bed plan yet`:''}</div><div class="r">${row('Bed plan',c.BED_PLANTING_PLAN)}${row('Cohorts',c.COHORT_PRODUCTION)}${row('Wave plan',c.PRODUCTION_WAVE_PLAN)}</div>${bad.length?`<details ${calState.issuesOpen?'open':''} ontoggle="calState.issuesOpen=this.open"><summary>Show all ${bad.length} issue${bad.length===1?'':'s'}</summary><div style="max-height:260px;overflow:auto">${bad.map(i=>`<div class="i">${esc(i.message)}</div>`).join('')}</div></details>`:''}</div>`;
 }
 /* RULE: Open Field Operation is the ONLY source of entries on the production calendar. Master Calendar is a
  * year-round grid (24 slots for every crop) and is NOT used to add plantings: slots that are not in Open Field
@@ -7525,11 +7539,9 @@ function irrScreen(){
 const MOCK_MODES={ harvest:1, cover:1 };   /* client-side preview screens: nothing is written to the workbook */
 function ptabOf(mode){ return PLAN_TABS.find(t=>t.views.some(v=>v[0]===mode))||PLAN_TABS[0]; }
 function setPTab(k){ const t=PLAN_TABS.find(x=>x.k===k); if(t) setPMode(t.views[0][0]); }
-function planTabStrip(){ /* single-view tabs (Production Calendar) show no sub-menu */
-  const cur=ptabOf(ui.pMode);
-  return `<div class="ptabs" role="tablist">${PLAN_TABS.map(t=>`<button role="tab" aria-selected="${t.k===cur.k}" class="${t.k===cur.k?'active':''}" onclick="setPTab('${t.k}')">${esc(t.label)}</button>`).join('')}</div>`;
-}
+function planTabStrip(){ return ''; }   /* season steps are drawn in the header (mgrTopbar_) */
 function planSubViews(){
+  if(!PLAN_TABS.some(x=>x.views.some(v=>v[0]===ui.pMode))) return '';
   const t=ptabOf(ui.pMode); if(t.views.length<2) return '';
   return `<div class="seg" style="flex-wrap:wrap;">${t.views.map(([k,l])=>`<button class="${ui.pMode===k?'active':''}" onclick="setPMode('${k}')">${esc(l)}</button>`).join('')}</div>`;
 }
@@ -9079,7 +9091,21 @@ const ZT_={ error:'', hist:[], hLoaded:false, hLoading:false, hErr:'', hStatus:'
 /* ================= SHARED MANAGER TOP BAR =================
    One menu for every manager screen (Ranch Layout, Daily Board, Season Planning, Operation Planner, Labor hours) so no screen is
    missing a destination. The current screen is highlighted. */
-function mgrCurrent_(){ return ui.screen==='planning' ? ((ui.pMode==='operation'||ui.pMode==='newactivity')?'operation':(ui.pMode==='bedboard'&&bb.sec==='review'?'review':'planning')) : ui.screen; }
+function vpGroup_(){ /* top-level area the current screen belongs to */
+  if(ui.screen==='board') return 'board';
+  if(ui.screen==='ranch') return 'field';
+  if(ui.screen==='labor') return 'people';
+  if(ui.screen==='planning'){
+    if(ui.pMode==='bedboard'&&bb.sec==='review') return 'review';
+    if(ui.pMode==='bedboard'||ui.pMode==='postharvest') return 'field';
+    if(ui.pMode==='irrigation') return 'irr';
+    return 'plan';
+  }
+  return 'board';
+}
+function vpCurKey_(){ if(ui.screen==='board') return 'board'; if(ui.screen==='ranch') return 'ranch'; if(ui.screen==='labor') return 'labor';
+  if(ui.screen==='planning') return (ui.pMode==='bedboard'&&bb.sec==='review')?'review':ui.pMode; return ''; }
+function mgrCurrent_(){ return vpGroup_(); }
 /* Manager review: ordinary activity oversight only = checks, verifications and multi-worker approvals from the review board.
  * Finished ACT_013 sessions still show in Activity history. */
 function rvCount_(){ const d=rb.data; return (!IS_DEMO&&!rb.hide&&d)?((d.toCheck||[]).length+(d.toVerify||[]).length+rbCrewList(d).length):0; }
@@ -9101,18 +9127,48 @@ function mgrRefreshBtn_(){
   if(s==='labor') return `<button onclick="lbReload()" title="Reload labor hours">↻ Refresh</button>`;
   return `<button ${ui.loading?'disabled':''} onclick="loadToday()" title="Reload live data">${ui.loading?'Refreshing…':'↻ Refresh'}</button>`;
 }
+const RANCH_LOGO_URL='';   /* set to the logo (data: URL or file path); empty shows the text mark */
+function vpLogo_(){ return RANCH_LOGO_URL?`<img class="vp-logo" src="${esc(RANCH_LOGO_URL)}" alt="Ngapori Ranch">`:`<span class="vp-mark" aria-hidden="true">N</span>`; }
+/* Top-level areas, in the order a manager works through them. Gated items appear only where the user may use them. */
+function vpGroups_(){
+  return [
+    {k:'board',label:'Daily Board',go:'goBoard()'},
+    {k:'review',label:'Review',go:'goManagerReview()',badge:true},
+    {k:'plan',label:'Season Plan',go:'goPlanning()',subs:PLAN_TABS.filter(t=>!t.field&&!t.irr).map(t=>({k:t.k,label:t.label,go:`goPlanning();setPTab('${t.k}')`,on:ui.screen==='planning'&&t.views.some(v=>v[0]===ui.pMode)}))},
+    {k:'field',label:'Field & Beds',go:'goRanch()',subs:[
+      {k:'ranch',label:'Ranch Layout',go:'goRanch()'},
+      {k:'bedboard',label:'Bed Status Board',go:"goPlanning();setPMode('bedboard')"},
+      {k:'postharvest',label:'Post-Harvest & Cover Crop',go:"goPlanning();setPMode('postharvest')"}]},
+    {k:'irr',label:'Irrigation',go:"goPlanning();setPMode('irrigation')",subs:[
+      {k:'irrigation',label:'Irrigation calendar',go:"goPlanning();setPMode('irrigation')"},
+      ...(zoneOvCan()?[{k:'irrruns',label:'Irrigation runs',go:'openIrrReview()'}]:[]),
+      ...(hydCanSee_()?[{k:'hyd',label:'Hydraulic approval',go:'openHyd()'}]:[]),
+      ...(bfCan_()?[{k:'bf',label:'Bed flow',go:'openBedFlow()'}]:[])]},
+    {k:'people',label:'People',go:'openLabor()',subs:[
+      {k:'labor',label:'Labor hours',go:'openLabor()'},
+      {k:'team',label:'Team',go:'openTeam()'}]}
+  ];
+}
+const VP_PAGE_T={board:['Daily Board',''],review:['Manager review','Bed status board'],ranch:['Ranch Layout','Field & Beds'],labor:['Labor hours','People'],irrruns:['Irrigation runs','Irrigation'],hyd:['Hydraulic approval','Irrigation'],bf:['Bed flow','Irrigation']};
+function vpPageTitle_(grp,key){
+  if(grp==='plan'){ const t=ptabOf(ui.pMode), m=PLAN_MODES.find(v=>v[0]===ui.pMode); return {crumb:'Season Plan · '+t.label.replace(/^\d\s*/,''), title:m?m[1]:''}; }
+  if(VP_PAGE_T[key]) return {title:VP_PAGE_T[key][0], crumb:VP_PAGE_T[key][1]};
+  const m=PLAN_MODES.find(v=>v[0]===key);
+  if(m) return {title:m[1], crumb:grp==='irr'?'Irrigation':'Field & Beds'};
+  return {title:'', crumb:''};
+}
 function mgrTopbar_(brand, sub, extra){
-  const cur=mgrCurrent_();
-  const nav=[['ranch','Ranch Layout','goRanch()'],['board','Daily Board','goBoard()'],['review','Manager review','goManagerReview()'],
-    ...(zoneOvCan()?[['irr','Irrigation runs','openIrrReview()']]:[]),...(hydCanSee_()?[['hyd','Hydraulic approval','openHyd()']]:[]),...(bfCan_()?[['bf','Bed flow','openBedFlow()']]:[]),
-    ['planning','Season Planning','goPlanning()'],['operation','Operation Planner',"goPlanning();setPMode('operation')"],
-    ['team','Team','openTeam()'],['labor','Labor hours','openLabor()']];
-  const btns=nav.map(function(x){
-    const on=x[0]===cur, rv=x[0]==='review', rn=rvCount_();
-    return `<button class="${on?'nav-on':''}" ${on?'aria-current="page"':''} onclick="${x[2]}">${x[1]}${rv&&rn?`<span class="zt-badge">${rn}</span>`:''}</button>`;
-  }).join('');
-  return `<div class="topbar"><div><div class="brand">${brand}</div><div class="sub">${sub}</div></div>
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span class="conn" id="conn" data-s="idle"></span>${mgrRefreshBtn_()}${extra||''}${btns}<button onclick="logout()">Log out</button></div></div>${rvBanner_()}`;
+  const grp=vpGroup_(), key=vpCurKey_(), groups=vpGroups_(), cur=groups.find(g=>g.k===grp)||groups[0];
+  const gbtns=groups.map(g=>{ const on=g.k===grp, n=g.badge?rvCount_():0;
+    return `<button class="${on?'on':''}" ${on?'aria-current="page"':''} onclick="${g.go}">${esc(g.label)}${n?`<span class="zt-badge">${n}</span>`:''}</button>`; }).join('');
+  const subs=cur.subs||[];
+  const snav=subs.length>1?`<nav class="vp-snav" aria-label="${esc(cur.label)} sections">${subs.map(x=>{ const on=(x.on!==undefined)?x.on:(x.k===key);
+    return `<button class="${on?'on':''}" ${on?'aria-current="page"':''} onclick="${x.go}">${esc(x.label)}</button>`; }).join('')}</nav>`:'';
+  const pg=vpPageTitle_(grp,key);
+  return `<header class="vp-hdr"><div class="vp-top"><div class="vp-brand">${vpLogo_()}<div><div class="vp-name">Ngapori Ranch${brand?` · ${esc(brand)}`:''}</div><div class="vp-sub">${sub}</div></div></div>
+    <div class="vp-tools"><span class="conn" id="conn" data-s="idle"></span>${mgrRefreshBtn_()}${extra||''}<button onclick="logout()">Log out</button></div></div>
+    <nav class="vp-gnav" aria-label="Main">${gbtns}</nav>${snav}</header>
+    <div class="vp-page">${pg.crumb?`<div class="vp-crumb">${esc(pg.crumb)}</div>`:''}<h1>${esc(pg.title||cur.label)}</h1></div>${rvBanner_()}`;
 }
 /* History / audit log: every reviewed trace stays on file (get-zone-trace-history). */
 const ZT_LABEL_={VERIFIED:'Approved',REJECTED:'Rejected',CONFLICT:'Conflict',UNRESOLVED:'Inconclusive'}, ZT_CHIP_={VERIFIED:'chip-ok',REJECTED:'chip-danger',CONFLICT:'chip-warn',UNRESOLVED:'chip-neutral'};
@@ -9975,7 +10031,6 @@ function planningScreen(){
   if(ui.pMode==='assigncohort') ensureAcLoaded();
   if(ui.pMode==='rotation'||ui.pMode==='infra') ensureRotationLoaded();
   return `${mgrTopbar_('Season Planning', `${esc(state.name||'')} · ${esc(state.role||'')} · Season ${ui.pYear}`, `<button onclick="openUrgent()" style="background:#B4231A;color:#fff;border-color:#B4231A;">+ Shortfall crop</button>`)}
-  ${planTabStrip()}
   <div class="toolbar">${planSubViews()}${planToolbarControls()}</div>
   ${mockNotice()}
   <div class="wrap">${
@@ -11311,6 +11366,30 @@ dialog.vsu::backdrop{background:rgba(18,26,22,.55)}
   .vsu-btn{border-color:#9db0a6}.vsu-btn.go{background:#d9eadf;color:#12201a}.vsu-btn.no{background:transparent;color:#e8eeea}
 }
 @media (max-width:480px){.vsu-bar{flex-direction:column-reverse}.vsu-btn{width:100%}}
+
+/* ===== Manager header: logo, three levels of navigation, large page title ===== */
+.vp-hdr{position:sticky;top:0;z-index:20;background:var(--forest);color:#fff;box-shadow:0 2px 0 rgba(0,0,0,.2);}
+.vp-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 18px 6px;flex-wrap:wrap;}
+.vp-brand{display:flex;align-items:center;gap:12px;min-width:0;}
+.vp-logo{height:44px;width:auto;display:block;}
+.vp-mark{width:40px;height:40px;border-radius:10px;background:#F5EFE2;color:var(--forest);display:inline-flex;align-items:center;justify-content:center;font-weight:900;font-size:22px;}
+.vp-name{font-weight:800;font-size:16px;letter-spacing:.01em;}
+.vp-sub{font-size:12px;color:#C9D6CD;}
+.vp-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;}
+.vp-tools button{background:rgba(255,255,255,.12);border:none;color:#fff;font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;padding:7px 11px;border-radius:8px;}
+.vp-tools button:hover{background:rgba(255,255,255,.22);}
+.vp-gnav{display:flex;gap:4px;padding:0 18px;overflow-x:auto;}
+.vp-gnav button{background:transparent;border:none;color:#D6E3DA;font-family:inherit;font-size:15px;font-weight:700;padding:11px 16px 10px;border-radius:10px 10px 0 0;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;}
+.vp-gnav button:hover{color:#fff;background:rgba(255,255,255,.1);}
+.vp-gnav button.on{background:var(--paper);color:var(--forest);}
+.vp-snav{display:flex;gap:6px;padding:8px 18px;background:var(--paper);border-top:1px solid var(--line);overflow-x:auto;}
+.vp-snav button{background:#fff;border:1px solid var(--line);color:var(--ink);font-family:inherit;font-size:13.5px;font-weight:700;padding:7px 14px;border-radius:999px;cursor:pointer;white-space:nowrap;}
+.vp-snav button:hover{border-color:var(--forest);}
+.vp-snav button.on{background:var(--forest);color:#fff;border-color:var(--forest);}
+.vp-page{padding:12px 18px 6px;background:var(--sand);}
+.vp-page h1{margin:0;font-size:26px;font-weight:900;letter-spacing:-.01em;color:var(--ink);line-height:1.15;}
+.vp-crumb{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);margin-bottom:2px;}
+@media (max-width:760px){.vp-page h1{font-size:21px;}.vp-gnav button{font-size:13.5px;padding:9px 11px;}.vp-logo{height:34px;}}
 </style>
 <script>
 (function () {
