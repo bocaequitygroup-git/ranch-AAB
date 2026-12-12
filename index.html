@@ -89,6 +89,30 @@ body{margin:0;background:var(--sand);color:var(--ink);font-family:'Archivo',syst
 .bsum-t{background:var(--paper);border:1px solid var(--line);border-left:5px solid var(--c);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;}
 .bsum-t b{font-size:20px;color:var(--ink);line-height:1.1;}
 .bsum-t span{font-size:11px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.04em;}
+.bgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px;}
+.bt{position:relative;min-height:92px;border-radius:9px;padding:20px 7px 6px;display:flex;flex-direction:column;gap:2px;font-size:11px;overflow:hidden;border:1px solid rgba(0,0,0,.08);cursor:pointer;min-width:0;}
+.bt:hover{box-shadow:0 0 0 2px var(--forest) inset;}
+.bt.sel{outline:2px solid var(--forest);outline-offset:1px;}
+.bt.short{box-shadow:0 0 0 2px #D97706 inset;}
+.bt.dim{opacity:.28;}
+.bt .n{position:absolute;top:5px;left:7px;font-size:10px;font-weight:800;opacity:.75;}
+.bt .dots{position:absolute;top:6px;right:6px;display:flex;gap:3px;}
+.bt .dots i{width:8px;height:8px;border-radius:50%;display:inline-block;}
+.bt .c{font-weight:800;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.bt .k{font-size:10.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.bt .st{font-size:9px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;opacity:.85;}
+.bt .e{margin-top:auto;align-self:flex-start;max-width:100%;font-size:9.5px;font-weight:700;padding:1px 6px;border-radius:5px;background:#2E7D32;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.bt .e.amber{background:#D97706;}
+.bt .e.plan{background:transparent;color:#475569;border:1px solid #64748B;}
+.bt .bar{height:3px;border-radius:2px;background:rgba(0,0,0,.15);margin-top:3px;overflow:hidden;}
+.bt .bar i{display:block;height:3px;background:#1F3A2E;}
+/* The board: the page fills the window, so the block grid and the bed panel each scroll on their own. */
+#app:has(.bmap){height:100vh;height:100dvh;overflow:hidden;}
+#app:has(.bmap)>.wrap{flex:1 1 0;min-height:0;}
+.wrap:has(>.mapcol>.mapscroll>.bmap)>.mapcol{min-height:0;}
+.wrap:has(>.mapcol>.mapscroll>.bmap)>.panel{min-height:0;overflow-y:auto;}
+@media (max-width:760px){ #app:has(.bmap){height:auto;overflow:visible;} #app:has(.bmap)>.wrap{flex:1 0 auto;} .wrap:has(>.mapcol>.mapscroll>.bmap)>.panel{overflow-y:visible;} }
+
 .bb-main{min-width:0;}
 @media (max-width:760px){ .bb-lay{grid-template-columns:minmax(0,1fr);gap:10px;} .bb-nav{position:static;flex-direction:row;overflow-x:auto;padding-bottom:4px;} .bb-nav button{width:auto;white-space:nowrap;} }
 .bb-wrap{border:1px solid var(--line);border-radius:12px;background:var(--paper);overflow:auto;}
@@ -2284,49 +2308,48 @@ function noticeStrip(){
   return `<div class="notice" style="background:transparent;color:var(--ink-soft);font-size:11.5px;">COHORT_PRODUCTION ${ui.year}: ${st.yearRows!=null?st.yearRows:'?'} rows · ${b.cohorts.length} with a Location_ID · ${views.filter(v=>v.cohortId).length} placed on the grid · ${views.filter(v=>bedState(v)==='PROPOSED').length} beds proposed (queue, not yet assigned)</div>`;
 }
 
-function mapSVG(){
-  const cols=4 /* tiles per row inside each block card (matches the proposed layout) */, cw=84, ch=58, gap=6, sh=TILE_STICKER_H;
+function mapSVG(){   /* name kept for callers: draws one card per block, each bed as an HTML tile */
   const grid=gridBeds();
   const blocks=[...new Set(grid.map(b=>b.blockId))];
   return `<div class="bmap">${blocks.map(blk=>{
-    let svg='', curY=8;
-    const beds=grid.filter(b=>b.blockId===blk), rows=Math.ceil(beds.length/cols);
-    const occN=beds.filter(b=>bedState(bedView(b))==='OCCUPIED').length;
-    beds.forEach((b,idx)=>{
-      const v=bedView(b), match=bedMatches(v), st=bedState(v), has=st==='OCCUPIED', prop=st==='PROPOSED', ph=st==='POST_HARVEST', pr=prop?v.proposals[0]:null;
-      const col=idx%cols, row=Math.floor(idx/cols), bx=10+col*(cw+gap), by=curY+row*(ch+sh+gap);
-      const exc=bedExceptions(v.id).some(x=>x.status!=='RESOLVED'), hr=state.harvestReady.some(h=>h.bedId===v.id), sess=bedSessions(v.id).length;
-      const qf=bedFill(v), fill=has?qf:(ph?(phTile(v).started?POST_HARVEST_ACTIVE_FILL:POST_HARVEST_FILL):st==='UNVERIFIED'?UNVERIFIED_FILL:ui.overlay==='queue'?(qf!=='transparent'?qf:(prop?PROPOSED_FILL:qf)):(prop?PROPOSED_FILL:'#EEE')), tc=DARK_FILLS.includes(fill)?'#fff':'#1B1B18';
-      const bedNo=esc(String(v.id).split('-')[1]||v.id);
-      const cov=coverTileOv_(v,bx,by,cw,ch,tc);
-      svg += `<g class="badge" opacity="${match?1:0.28}">
-        <rect class="bed ${prop?'proposed':''} ${ui.selectedBed===v.id?'selected':''}" data-bed="${esc(v.id)}" x="${bx}" y="${by}" width="${cw}" height="${ch}" rx="6" fill="${fill}"${has?tileStroke(v):''}></rect>${cov.stripes}
-        <text x="${bx+6}" y="${by+11}" font-size="8" font-weight="700" fill="${tc}" opacity=".7">${bedNo}</text>${cov.label}
-        ${has&&match?`<text x="${bx+cw/2}" y="${by+29}" text-anchor="middle" font-size="11" font-weight="800" fill="${tc}">${esc(v.cohortId)}</text>
-        <text x="${bx+cw/2}" y="${by+41}" text-anchor="middle" font-size="9" font-weight="600" fill="${tc}">${esc(String(v.cropName||'').slice(0,13))}</text>
-        <text x="${bx+cw/2}" y="${by+52}" text-anchor="middle" font-size="7.5" font-weight="700" fill="${tc}" opacity=".85">${esc((v.currentStage||v.cohortStatus||'').replace(/_/g,' '))}</text>`:''}
-        ${prop&&match?`<text x="${bx+cw/2}" y="${by+29}" text-anchor="middle" font-size="11" font-weight="800" fill="${tc}">${esc(pr.cohortId)}</text>
-        <text x="${bx+cw/2}" y="${by+41}" text-anchor="middle" font-size="9" font-weight="600" fill="${tc}">${esc(String(pr.cropName||'').slice(0,13))}</text>
-        <text x="${bx+cw/2}" y="${by+52}" text-anchor="middle" font-size="7.5" font-weight="700" fill="${tc}" opacity=".85">PROPOSED${v.proposals.length>1?' +'+(v.proposals.length-1):''}</text>`:''}
-        ${!has&&!prop&&match?`<text x="${bx+cw/2}" y="${by+(ph&&phTile(v).total?30:36)}" text-anchor="middle" font-size="8" font-weight="700" fill="${tc}">No crop assigned</text>
-        ${ph&&phTile(v).total?`<text x="${bx+cw/2}" y="${by+44}" text-anchor="middle" font-size="7.5" font-weight="700" fill="${tc}" opacity=".85">${phTile(v).started?phTile(v).done+'/'+phTile(v).total+' done':phTile(v).open+' open'}</text>${match?phTileBar(phTile(v),bx,by,cw,ch):''}`:''}`:''}
-        ${sess?`<circle cx="${bx+cw-7}" cy="${by+7}" r="4" fill="#1F3A2E"></circle>`:''}
-        ${exc?`<circle cx="${bx+cw-19}" cy="${by+7}" r="4" fill="var(--danger)"></circle>`:''}
-        ${hr?`<circle cx="${bx+cw-7}" cy="${by+ch-7}" r="4" fill="var(--ok)"></circle>`:''}
-        ${has&&match?pwTileMark(v.plantingWindow,bx,by,ch):''}
-        ${tileStickers(v,bx,by,cw,ch)}
-      </g>`;
-    });
-    const W=10+cols*(cw+gap), H=8+rows*(ch+sh+gap);
-    return `<section class="bmap-card"><header><b>${esc(BLOCK_LABELS[blk]||blk)}</b><span>${beds.length} beds · ${occN} occupied · ${beds.length-occN} open</span></header><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" style="max-width:100%;height:auto;">${svg}</svg></section>`;
+    const beds=grid.filter(b=>b.blockId===blk);
+    const views=beds.map(b=>bedView(b));
+    const occN=views.filter(v=>bedState(v)==='OCCUPIED').length, propN=views.filter(v=>bedState(v)==='PROPOSED').length;
+    const tiles=beds.map((b,i)=>bedTileHTML(views[i])).join('');
+    return `<section class="bmap-card"><header><b>${esc(BLOCK_LABELS[blk]||blk)}</b><span>${beds.length} beds · ${occN} occupied${propN?' · '+propN+' proposed':''} · ${beds.length-occN} open</span></header><div class="bgrid">${tiles}</div></section>`;
   }).join('')}</div>`;
 }
-/* Summary strip above the block cards: counts of every bed by state (same bedState used by the tiles). */
-function boardSummary(){
-  const s={OCCUPIED:0,PROPOSED:0,AVAILABLE:0,POST_HARVEST:0,UNVERIFIED:0};
-  gridBeds().forEach(b=>{ const st=bedState(bedView(b)); s[st]=(s[st]||0)+1; });
-  const tiles=[['OCCUPIED','Occupied','#2E7D32'],['PROPOSED','Proposed','#C77700'],['AVAILABLE','Available','#3A78C9'],['POST_HARVEST','Post-harvest','#7C5CB8'],['UNVERIFIED','Not verified','#6B6B5E']];
-  return `<div class="bsum">${tiles.map(([k,l,c])=>`<div class="bsum-t" style="--c:${c}"><b>${s[k]||0}</b><span>${l}</span></div>`).join('')}</div>`;
+/* One bed as an HTML tile. Same state, colour and search-dimming rules as the earlier SVG tiles; markers are CSS dots and chips. */
+function bedTileHTML(v){
+  const match=bedMatches(v), st=bedState(v), has=st==='OCCUPIED', prop=st==='PROPOSED', ph=st==='POST_HARVEST', pr=prop?v.proposals[0]:null;
+  const qf=bedFill(v);
+  const fill=has?qf:(ph?(phTile(v).started?POST_HARVEST_ACTIVE_FILL:POST_HARVEST_FILL):st==='UNVERIFIED'?UNVERIFIED_FILL:ui.overlay==='queue'?(qf!=='transparent'?qf:(prop?PROPOSED_FILL:qf)):(prop?PROPOSED_FILL:'#EEE'));
+  const tc=DARK_FILLS.includes(fill)?'#fff':'#1B1B18';
+  const exc=bedExceptions(v.id).some(x=>x.status!=='RESOLVED'), hr=state.harvestReady.some(h=>h.bedId===v.id), sess=bedSessions(v.id).length;
+  const pw=has&&v.plantingWindow&&v.plantingWindow.state&&v.plantingWindow.state!=='IN_WINDOW'&&v.plantingWindow.state!=='NOT_CHECKED'?v.plantingWindow:null;
+  const pwCol=pw?(pw.state==='OUTSIDE_AUTH_REQUIRED'?'#B3261E':pw.state==='DATA_PROBLEM'?'#C77700':'#2E7D32'):'';
+  const dots=[sess?'<i style="background:#1F3A2E" title="Session running"></i>':'',exc?'<i style="background:#B3261E" title="Open exception"></i>':'',hr?'<i style="background:#2E7D32" title="Harvest ready"></i>':'',pw?`<i style="background:${pwCol}" title="${esc(pw.title||'Planting window')}"></i>`:''].join('');
+  const pt=ph?phTile(v):null;
+  const bar=(pt&&pt.started&&pt.total)?`<div class="bar"><i style="width:${Math.round(100*pt.done/pt.total)}%"></i></div>`:'';
+  let body='';
+  if(has&&match){
+    const sf=!!v.shortfall;
+    body=`<div class="c">${esc(v.cohortId)}</div><div class="k">${esc(v.cropName||'')}</div><div class="st">${esc((v.currentStage||v.cohortStatus||'').replace(/_/g,' '))}</div>`
+      +`<span class="e ${sf?'amber':''}">${sf?'Shortfall · ':''}Act. DOB ${esc(v.plantingDate||'not verified')}</span>`;
+  } else if(prop&&match){
+    body=`<div class="c">${esc(pr.cohortId)}</div><div class="k">${esc(pr.cropName||'')}</div><div class="st">Proposed${v.proposals.length>1?' +'+(v.proposals.length-1):''}</div>`
+      +`<span class="e">Awaiting approval</span>`;
+  } else if(match){
+    const txt=ph&&pt&&pt.total?(pt.started?pt.done+'/'+pt.total+' done':pt.open+' open'):(ph?'Post-harvest':'Open planned slot');
+    body=`<div class="c" style="font-weight:700;">No crop assigned</div><div class="k">${esc(txt)}</div>`;
+  }
+  const plan=v.plan&&(v.plan.cohortId||v.plan.cropId);
+  const plannedChip=match&&plan&&!has?`<span class="e plan">Plan: ${esc(v.plan.cohortId||v.plan.cropId)}</span>`:'';
+  const covObj=(v.postHarvest&&v.postHarvest.coverMix)||(v.coverPlan&&v.coverPlan.openNow?v.coverPlan:null);
+  const cov=(match&&covObj&&covObj.openNow&&covObj.label)?`<div class="k" style="font-size:9.5px;opacity:.85;">${esc(covObj.label)}</div>`:'';
+  const sel=ui.selectedBed===v.id, short=has&&v.shortfall;
+  const cls=['bt',sel?'sel':'',short?'short':'',match?'':'dim'].join(' ');
+  return `<div class="${cls}" data-bed="${esc(v.id)}" role="button" tabindex="0" style="background:${fill};color:${tc};" title="${esc(v.id+' · '+(v.cohortId||pr&&pr.cohortId||'no crop'))}"><span class="n">${esc(String(v.id).split('-')[1]||v.id)}</span><div class="dots">${dots}</div>${body}${cov}${plannedChip}${bar}</div>`;
 }
 function attachMapEvents(){ document.querySelectorAll('[data-bed]').forEach(el=>{ el.addEventListener('click', ()=>selectBed(el.dataset.bed)); }); }
 
