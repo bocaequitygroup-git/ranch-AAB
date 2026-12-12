@@ -2722,6 +2722,27 @@ function harvestTab(b,hr){
     <button class="btn btn-primary" onclick="verifyHarvestReady('${esc(b.cohortId)}','${esc(b.id)}')">Verify harvest ready</button>
     <button class="btn btn-outline" onclick="verifyHarvestComplete('${esc(b.cohortId)}')">Terminate cohort (end production)</button>`;
 }
+/* TEST TOOLS: calls the exact same verify-harvest-ready action as the real Harvest tab, but with no
+ * readiness-list requirement to show the button. The server itself has no date/window check in
+ * verifyHarvestReady() -- it only requires the cohort be ACTIVE/WAITING_NEXT_PICK and Growing (or
+ * already HarvestReady). This tab exists purely for testing early/out-of-window harvest flows and
+ * should stay clearly separate from the normal Harvest tab's gating. */
+function testHarvestTab(b){
+  const stage=String(b.currentStage||'').toUpperCase();
+  const already=stage==='HARVESTREADY';
+  return `<div class="card" style="border:2px dashed var(--warn,#c77700);">
+    <div class="row"><span><b>⚠ Testing only</b></span><span class="chip chip-warn">Bypasses harvest window</span></div>
+    <div class="row"><span>Current stage</span><span>${esc(b.currentStage||'—')}</span></div>
+    <div class="row"><span>Cohort status</span><span>${esc(b.cohortStatus||'—')}</span></div>
+    <div class="row"><span>Harvest window</span><span>${esc(b.harvestWindow||'—')}</span></div>
+    <div class="note" style="margin:8px 0;">This calls the real <code>verify-harvest-ready</code> action directly, the same one the Harvest tab uses once a bed is already on the ready list. There is no backend check against the harvest window dates, so this works any time the cohort is Growing (or already Harvest ready).</div>
+  </div>
+  ${already
+    ? `<div class="note">This cohort is already Harvest ready — nothing to force.</div>`
+    : (stage==='GROWING'
+        ? `<button class="btn btn-primary" onclick="verifyHarvestReady('${esc(b.cohortId)}','${esc(b.id)}')">Force harvest ready (test)</button>`
+        : `<div class="note">Cohort stage is "${esc(b.currentStage||'—')}" — verify-harvest-ready only accepts Growing or HarvestReady, so this won't be accepted from here.</div>`)}`;
+}
 
 /* ============================== ACTIONS & LIVE TASKS (Bed Profile command center) ==============================
  * Every activity a manager can dispatch is reachable from one panel, grouped into four working categories.
@@ -7671,6 +7692,7 @@ function bbPanelHTML(){
   const tabs=[['overview','Bed readiness'],['history','History'+(nHist?' ('+nHist+')':'')]];   /* the 4-tab readiness gate (Overview / Required / Verify & release / Activities) lives inside Bed readiness */
   if(cohort||exc.length) tabs.push(['exceptions','Exceptions'+(exc.length?' ('+exc.length+')':'')]);
   if(cohort) tabs.push(['harvest','Harvest']);
+  if(cohort) tabs.push(['testharvest','Test Tools']);
   const tab=tabs.some(t=>t[0]===bb.tab)?bb.tab:'overview';
   const meta=cohort?`${esc(blockLabel)} \u00b7 ${esc(cropName||'Cohort')} \u00b7 ${esc(cohort)}`:`${esc(blockLabel)} \u00b7 ${esc((locType||'field').toLowerCase())} bed \u00b7 ${esc(short)}`;
   const head=`<div class="panelhead bb-ctx" style="position:sticky;top:0;z-index:3;background:var(--card,#fff);"><div><h2>${esc(id)} <span class="chip chip-neutral" style="font-size:11px;">${esc(short)}</span></h2><div class="meta">${meta}${b&&b.plantingDate?' · Planted '+esc(b.plantingDate):''}</div></div>${cohort?`<button class="bsb-open" onclick="bbSetTab('overview');setGateTab('crop')">Open Activities</button>`:''}<button onclick="bbClosePanel()" aria-label="Close bed panel">\u2715</button></div>
@@ -7681,6 +7703,7 @@ function bbPanelHTML(){
   else if(tab==='history') body=bedActivitiesPanel(d,st,cohort,'history');
   else if(tab==='exceptions') body=b?exceptionsTab(b,exc):`<div class="empty">No exceptions on this bed.</div>`;
   else if(tab==='harvest') body=b?harvestTab(b,(state.harvestReady||[]).find(h=>h.bedId===id)):`<div class="empty">This bed's cohort is not flagged harvest-ready.</div>`;
+  else if(tab==='testharvest') body=b?testHarvestTab(b):`<div class="empty">No cohort on this bed.</div>`;
   else {
     /* What this bed may be given right now = the same rule the Daily board and the server use:
      *   not unlocked (Not verified / Post-harvest) -> the required unlock steps (+ soil & bed prep)
