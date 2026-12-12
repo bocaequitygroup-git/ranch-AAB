@@ -964,6 +964,41 @@ button.vp-busy-btn:disabled{opacity:.82;}
 .panel .card{margin:6px 10px;padding:6px 10px;}
 .panel .card .row{padding:4px 0;}
 .panelhead{padding:8px 12px;}
+/* ---- v2 ---- */
+.bmap{display:flex;flex-direction:column;columns:auto;gap:8px;}
+.bmap-card{display:block;margin:0;padding:6px 10px 8px;}
+.bmap-card header{margin-bottom:4px;}
+.bgrid{grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:4px;}
+.bt{min-height:0;padding:5px 7px 4px;gap:0;border-radius:7px;}
+.bt .n{position:static;display:inline-block;font-size:9.5px;margin-right:5px;}
+.bt .c{font-size:11.5px;} .bt .k{font-size:10.5px;}
+.bt .st,.bt>.k+.k{display:none;}
+.bt .e{margin-top:2px;font-size:9px;padding:0 5px;}
+.bt .dots{top:4px;right:5px;}
+.bt .c{padding-right:26px;}
+.bt:not(.mini){display:block;}
+.bt .n+.c{display:inline;} 
+.bopen-h{display:inline-block;margin:6px 8px 0 0;vertical-align:middle;}
+.bopen{display:flex;flex-wrap:wrap;margin-top:6px;}
+.bgrid+.bopen-h{display:block;}
+.bt.mini{width:34px;flex:0 0 34px;height:28px;display:flex;}
+.bopen-h{border-top:none;padding-top:0;}
+.pdet{border-bottom:1px solid var(--line);} .pdet>summary{cursor:pointer;font-size:12px;font-weight:800;padding:6px 12px;color:var(--ink-soft);list-style:revert;}
+.pdet>summary:hover{color:var(--forest);}
+.bmap{display:grid;columns:auto;grid-template-columns:200px minmax(0,1fr);gap:12px;align-items:start;}
+.bnav{position:sticky;top:0;display:flex;flex-direction:column;gap:6px;}
+.bnav-h{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);padding:2px 2px 0;}
+.bnav-b{display:block;text-align:left;background:var(--paper);border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;font-family:inherit;color:var(--ink);cursor:pointer;}
+.bnav-b:hover{border-color:var(--forest);}
+.bnav-b.on{border-color:var(--forest);box-shadow:0 0 0 2px var(--forest) inset;}
+.bnav-b .t{display:flex;justify-content:space-between;align-items:baseline;gap:6px;} .bnav-b .t b{font-size:13px;} .bnav-b .t em{font-style:normal;font-size:11px;color:var(--ink-soft);font-weight:700;}
+.bnav-b .c{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;}
+.bnav-b .c i{font-style:normal;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;background:#EEE9DA;color:#4a483f;}
+.bnav-b .c i.g{background:#DDEEDD;color:#1E5E22;} .bnav-b .c i.o{background:#FBE7C6;color:#8A5200;}
+.bmain{min-width:0;display:flex;flex-direction:column;gap:8px;}
+.bgrid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));}
+.bt .c{font-size:12px;} .bt{padding:7px 8px 6px;}
+@media (max-width:760px){ .bmap{grid-template-columns:1fr;} .bnav{position:static;flex-direction:row;overflow-x:auto;} .bnav-b{flex:0 0 auto;} .bnav-h{display:none;} }
 </style>
 </head>
 <body><div id="app"></div>
@@ -2351,20 +2386,29 @@ function noticeStrip(){
   return `<div class="notice" style="background:transparent;color:var(--ink-soft);font-size:11.5px;">COHORT_PRODUCTION ${ui.year}: ${st.yearRows!=null?st.yearRows:'?'} rows · ${b.cohorts.length} with a Location_ID · ${views.filter(v=>v.cohortId).length} placed on the grid · ${views.filter(v=>bedState(v)==='PROPOSED').length} beds proposed (queue, not yet assigned)</div>`;
 }
 
-function mapSVG(){   /* name kept for callers: draws one card per block, each bed as an HTML tile */
+function mapSVG(){   /* name kept for callers: block picker on the left, ONE block's beds on the right */
   const grid=gridBeds();
   const blocks=[...new Set(grid.map(b=>b.blockId))];
-  return `<div class="bmap">${blocks.map(blk=>{
+  if(!ui.dbBlock||(ui.dbBlock!=='ALL'&&!blocks.includes(ui.dbBlock))) ui.dbBlock=blocks[0]||'ALL';
+  const info={};
+  const card=blk=>{
     const beds=grid.filter(b=>b.blockId===blk);
     const views=beds.map(b=>bedView(b));
-    const occN=views.filter(v=>bedState(v)==='OCCUPIED').length, propN=views.filter(v=>bedState(v)==='PROPOSED').length;
-    const isAct=i=>{ const s2=bedState(views[i]); return s2==='OCCUPIED'||s2==='PROPOSED'; };
+    const sts=views.map(v=>bedState(v));
+    const occN=sts.filter(x=>x==='OCCUPIED').length, propN=sts.filter(x=>x==='PROPOSED').length, openN=beds.length-occN-propN;
+    info[blk]={n:beds.length,occN,propN,openN};
+    const isAct=i=>sts[i]==='OCCUPIED'||sts[i]==='PROPOSED';
     const act=beds.map((b,i)=>isAct(i)?bedTileHTML(views[i]):'').join('');
     const open=beds.map((b,i)=>isAct(i)?'':bedTileHTML(views[i],true)).join('');
-    const openN=beds.length-occN-propN;
     return `<section class="bmap-card"><header><b>${esc(BLOCK_LABELS[blk]||blk)}</b><span>${beds.length} beds · ${occN} occupied${propN?' · '+propN+' proposed':''} · ${openN} open</span></header>${act?`<div class="bgrid">${act}</div>`:''}${open?`<div class="bopen-h">Open beds (${openN})</div><div class="bopen">${open}</div>`:''}</section>`;
-  }).join('')}</div>`;
+  };
+  const shown=ui.dbBlock==='ALL'?blocks:[ui.dbBlock];
+  const cards=shown.map(card).join('');
+  blocks.forEach(b=>{ if(!info[b]) card(b); });
+  const nav=blocks.map(b=>{ const x=info[b]; return `<button class="bnav-b ${ui.dbBlock===b?'on':''}" onclick="setDbBlock('${esc(b)}')"><span class="t"><b>${esc(BLOCK_LABELS[b]||b)}</b><em>${x.n} beds</em></span><span class="c">${x.occN?`<i class="g">${x.occN} occupied</i>`:''}${x.propN?`<i class="o">${x.propN} proposed</i>`:''}<i>${x.openN} open</i></span></button>`; }).join('');
+  return `<div class="bmap"><nav class="bnav" aria-label="Blocks"><div class="bnav-h">Blocks</div><button class="bnav-b all ${ui.dbBlock==='ALL'?'on':''}" onclick="setDbBlock('ALL')"><span class="t"><b>All blocks</b><em>${grid.length} beds</em></span></button>${nav}</nav><div class="bmain">${cards}</div></div>`;
 }
+function setDbBlock(b){ ui.dbBlock=b; render(); const m=document.querySelector('.mapscroll'); if(m) m.scrollTop=0; }
 /* One bed as an HTML tile. Same state, colour and search-dimming rules as the earlier SVG tiles; markers are CSS dots and chips. */
 function bedTileHTML(v,compact){
   const match=bedMatches(v), st=bedState(v), has=st==='OCCUPIED', prop=st==='PROPOSED', ph=st==='POST_HARVEST', pr=prop?v.proposals[0]:null;
@@ -2395,7 +2439,7 @@ function bedTileHTML(v,compact){
   const cov=(match&&covObj&&covObj.openNow&&covObj.label)?`<div class="k" style="font-size:9.5px;opacity:.85;">${esc(covObj.label)}</div>`:'';
   const sel=ui.selectedBed===v.id, short=has&&v.shortfall;
   const cls=['bt',compact?'mini':'',ph&&pt&&pt.started?'ph-on':'',sel?'sel':'',short?'short':'',match?'':'dim'].join(' ');
-  return `<div class="${cls}" data-bed="${esc(v.id)}" role="button" tabindex="0" style="background:${fill};color:${tc};" title="${esc(v.id+' · '+(v.cohortId||pr&&pr.cohortId||'no crop')+(plan&&!has?' · plan '+(v.plan.cohortId||v.plan.cropId):'')+(compact&&pt&&pt.total?' · '+(pt.started?pt.done+'/'+pt.total+' done':pt.open+' open'):''))}"><span class="n">${esc(String(v.id).split('-')[1]||v.id)}</span><div class="dots">${dots}</div>${body}${cov}${plannedChip}${bar}</div>`;
+  return `<div class="${cls}" data-bed="${esc(v.id)}" role="button" tabindex="0" style="background:${fill};color:${tc};" title="${esc(v.id+' · '+(v.cohortId||pr&&pr.cohortId||'no crop')+(has&&(v.currentStage||v.cohortStatus)?' · '+String(v.currentStage||v.cohortStatus).replace(/_/g,' '):'')+(plan&&!has?' · plan '+(v.plan.cohortId||v.plan.cropId):'')+(compact&&pt&&pt.total?' · '+(pt.started?pt.done+'/'+pt.total+' done':pt.open+' open'):''))}"><span class="n">${esc(String(v.id).split('-')[1]||v.id)}</span><div class="dots">${dots}</div>${body}${cov}${plannedChip}${bar}</div>`;
 }
 function attachMapEvents(){ document.querySelectorAll('[data-bed]').forEach(el=>{ el.addEventListener('click', ()=>selectBed(el.dataset.bed)); }); }
 
@@ -2405,8 +2449,8 @@ function panelHTML(){
   const sess=bedSessions(b.id), exc=bedExceptions(b.id), hr=state.harvestReady.find(h=>h.bedId===b.id);
   return `<div class="panelhead"><div><h2>${esc(b.id)}</h2><div class="meta">${b.cohortId?`${esc(b.blockId)} · ${esc(b.cropName)} · ${esc(b.cohortId)}`:`${esc(b.blockId)} · ${esc(String(b.locationType||'field').toLowerCase())} bed · ${b.proposals.length?'Proposed':bedPanelStatus(b)}`}</div></div><button onclick="closePanel()">✕</button></div>
   <div class="dp-stickers" style="display:flex;flex-wrap:wrap;gap:6px;padding:6px 12px;">${bedStickers(b,b.cohortId)}</div>
-  ${bedCompare(b)}
-  ${irrProfBox_(b.id)}
+  <details class="pdet"><summary>Plan vs active</summary>${bedCompare(b)}</details>
+  <details class="pdet"><summary>Irrigation profile</summary>${irrProfBox_(b.id)}</details>
   <div class="tabs">
     <button class="${ui.tab==='overview'?'active':''}" onclick="setTab('overview')">Overview</button>
     ${b.cohortId?`<button class="${ui.tab==='activity'?'active':''}" onclick="setTab('activity')">Activity</button>`:''}
