@@ -390,6 +390,11 @@ body{margin:0;background:var(--sand);color:var(--ink);font-family:'Archivo',syst
 .cal-ids{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 4px;}
 .cal-tag-warn{color:#8A4B00 !important;background:#FFF1CC !important;}
 .cal-gap button:disabled{opacity:.45;cursor:not-allowed;}
+.cal-beds{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);}
+.cal-beds-h{font-size:12px;margin-bottom:4px;}
+.cal-bed{padding:6px 0;border-top:1px solid var(--line);}
+.cal-bed:first-of-type{border-top:0;}
+.cal-alloc{background:color-mix(in srgb,#E8C766 14%,transparent);border-radius:8px;padding:8px;}
 .irr-nav-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;font-size:12.5px;}
 .irr-nav-row.on{background:color-mix(in srgb,var(--forest) 12%,var(--paper));font-weight:700;}
 .irr-nav-row i{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none;}
@@ -6511,6 +6516,66 @@ function calEventsRaw(tab){
       out.push({...base,d:c.h2,k:'close',t:'Harvest window closes',sub:`${who} · planting ${calFull(w.plant)} (${w.hmax} days max to first harvest)${tag}`}); } });
   return out.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.crop.localeCompare(b.crop));
 }
+/* ---- Planting calendar -> bed allocation -> Assign activity ----
+ * Bed rows come from the same sources as Season Planning's execution view (realPlan: BED_PLANTING_PLAN via
+ * get-planning-context; execBedState: cohort board). Shortlisted beds are assignment-queue proposals and are never
+ * treated as committed. Assign uses the existing dispatch modal with the crop's planting activity. */
+function calLoadedPlan(){ const y=ui.pYear; return PLAN_BLOCKS.every(b=>state.pp[ppKey(y,b)]) && (xb.year===y || !!xb.err); }
+function calEnsurePlan(){
+  const y=ui.pYear;
+  if(!calState.planBusy && PLAN_BLOCKS.some(b=>!state.pp[ppKey(y,b)])){
+    calState.planBusy=true;
+    Promise.all(PLAN_BLOCKS.map(async b=>{ const k=ppKey(y,b); if(state.pp[k]) return;
+      try{ state.pp[k]=await apiCall('get-planning-context',{year:y,blockId:b}); }catch(e){ state.pp[k]={error:errMsg(e)}; } }))
+      .finally(()=>{ calState.planBusy=false; render(); });
+  }
+  if(xb.year!==y && !xb.busy) execEnsureBoard();
+}
+function calGoAllocate(b){ ui.modal=null; ui.screen='planning'; ui.pBlock=b; setPMode('plan'); }
+function calBedRows(e){
+  const out=[]; if(e.k!=='plant') return out;
+  const y=ui.pYear, day=[e.pd,e.d].map(v=>String(v||'').slice(0,10));
+  PLAN_BLOCKS.forEach(b=>{ const rp=realPlan(b,y); if(!rp) return;
+    rp.crops.forEach(g=>{ if(g.cropId!==e.cid || !day.includes(String(g.plantingDate||'').slice(0,10))) return;
+      const act=plantingActivityFor({cropId:g.cropId,cropName:g.cropName});
+      g.beds.forEach(x=>out.push({x,act,sh:false})); }); });
+  const committed=new Set(out.map(r=>r.x.bedId));
+  Object.values(proposalIndex()).forEach(list=>list.forEach(pr=>{
+    if(String(pr.cohortId||'').split('-')[0].toUpperCase()!==e.cid) return;
+    if(!day.includes(String(pr.plannedDob||'').slice(0,10))) return;
+    if(committed.has(pr.recommendedBed)) return; committed.add(pr.recommendedBed);
+    out.push({x:{bedId:pr.recommendedBed,key:'SHORT',cohortId:pr.cohortId||''},act:'',sh:true}); }));
+  return out;
+}
+function calPlantStatus(e,rows){
+  const t=calToday(), n=rows.filter(r=>!r.sh&&r.x.key==='PLANTED').length;
+  if(rows.length&&n===rows.filter(r=>!r.sh).length&&n) return 'Planted';
+  if(n) return 'Partly planted';
+  if(e.flag==='shift') return 'Shifted';
+  if(e.d===t) return 'Due today';
+  if(e.d<t) return 'Past due';
+  return 'Planned';
+}
+function calBedRowHTML(r){
+  const x=r.x, STATE={PLANNED:'Committed · no cohort',ASSIGNED:'Cohort set · not planted',PLANTED:'Planted',NOT_RELEASED:'Not released',SHORT:'Shortlisted · not committed'};
+  let action='';
+  if(r.sh) action='<div class="note">Not committed. Confirm this bed in Bed layout before assigning planting work.</div>';
+  else if(x.key==='PLANNED'&&x.cohortId&&r.act) action=`<button class="btn btn-primary" style="width:auto;margin:4px 0 0;" onclick="openModal('dispatch',{bedId:'${esc(x.bedId)}',hasCohort:true,fixedActivity:'${esc(r.act)}'})">Assign ${esc(r.act)}</button>`;
+  else if(x.key==='PLANNED'&&x.cohortId) action='<div class="note">No planting activity is set for this crop.</div>';
+  else if(x.key==='PLANNED') action='<div class="note">No cohort on this bed yet. Assign the cohort first, then the planting activity.</div>';
+  else if(x.key==='ASSIGNED') action='<div class="note">Planting activity is with a worker or pending. Track it on the Board.</div>';
+  else if(x.key==='PLANTED') action='<div class="note">Planted.</div>';
+  else action=`<div class="note">${esc(x.reason||'')}</div>`;
+  return `<div class="cal-bed"><div><b>${esc(x.bedId)}</b> <span class="cal-tag${r.sh?' cal-tag-warn':''}">${esc(STATE[r.sh?'SHORT':x.key]||x.key)}</span>${x.cohortId?` <span class="cal-tag">${esc(x.cohortId)}</span>`:''}</div>${action}</div>`;
+}
+function calBedsHTML(e,rows){
+  if(e.k!=='plant') return '';
+  if(!calLoadedPlan()) return '<div class="cal-beds"><div class="note">Loading bed allocation…</div></div>';
+  const ctx=PLAN_BLOCKS.map(b=>state.pp[ppKey(ui.pYear,b)]).filter(c=>c&&c.error);
+  if(ctx.length) return `<div class="cal-beds"><div class="cal-align warn">Bed allocation could not be loaded: ${esc(ctx[0].error)}</div></div>`;
+  if(!rows.length) return `<div class="cal-beds cal-alloc"><span class="cal-tag cal-tag-warn">Bed allocation required</span><div class="note">No beds assigned for ${esc(e.crop)} on this date. Allocate available or shortlisted beds in Bed layout, then assign the planting activity.</div><div style="display:flex;gap:6px;flex-wrap:wrap">${PLAN_BLOCKS.filter(b=>b!=='Z5').map(b=>`<button class="btn btn-outline" style="width:auto;margin:0" onclick="calGoAllocate('${b}')">Allocate in ${esc(BLOCK_LABELS[b])}</button>`).join('')}</div></div>`;
+  return `<div class="cal-beds"><div class="cal-beds-h"><b>Status: ${esc(calPlantStatus(e,rows))}</b> · ${rows.length} bed${rows.length===1?'':'s'}</div>${rows.map(calBedRowHTML).join('')}</div>`;
+}
 function calIsNoBed(e){ return !!(calState.missSet&&calState.missSet.has(e.cid+'|'+e.pd)); }
 function calGapOK(e){ const g=ui.calGap||'ALL'; if(g==='NOBED') return calIsNoBed(e); if(g==='SHIFT') return e.flag==='shift'; return true; }
 function calEvents(tab){ const raw=calEventsRaw(tab); return tab==='cover'?raw:raw.filter(calGapOK); }
@@ -6536,12 +6601,15 @@ function calCSV(){ const rows=[['Date','Event','Crop','Location','Details','Flag
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n')],{type:'text/csv'})); a.download='production-calendar-'+(ui.calTab||'prop')+'.csv'; a.click(); }
 function calSetView(v){ ui.calView=v; render(); }
 function calItem(e){ const c=CAL_LOC[e.loc], kc=e.flag?CAL_FLAG[e.flag]:CAL_KCOL[e.k], isCov=e.k==='cover'||e.k==='coverEnd';
-  const ids=isCov?'':`<div class="cal-ids">${e.cohortId?`<span class="cal-tag">${esc(e.cohortId)}</span>`:'<span class="cal-tag">No cohort in feed</span>'}${e.bedId?`<span class="cal-tag">Bed ${esc(e.bedId)}</span>`:calIsNoBed(e)?'<span class="cal-tag cal-tag-warn">No bed plan</span>':'<span class="cal-tag">Bed not in feed</span>'}</div>`;
-  return `<div class="cal-item" style="--c:${kc};--lc:${c[1]}"><div class="kind">${esc(e.t)}</div><div class="nm">${esc(e.crop)}</div>${ids}<div class="sb">${isCov?'<span class="cal-tag cal-tag-cover">Post-harvest step · not a cash crop</span>':`<span class="loc">${c[2]}</span>`}${esc(e.sub)}</div>${e.flag?`<div class="cal-flag" style="--f:${CAL_FLAG[e.flag]}"><b>${CAL_FLAG_LBL[e.flag]}</b>${esc(e.why)}</div>`:''}</div>`; }
+  const rows=isCov?[]:calBedRows(e);
+  const bedChip=e.bedId?`<span class="cal-tag">Bed ${esc(e.bedId)}</span>`:rows.length?`<span class="cal-tag">${rows.length} bed${rows.length===1?'':'s'}</span>`:calIsNoBed(e)?'<span class="cal-tag cal-tag-warn">No bed plan</span>':'<span class="cal-tag">Bed not in feed</span>';
+  const ids=isCov?'':`<div class="cal-ids">${e.cohortId?`<span class="cal-tag">${esc(e.cohortId)}</span>`:''}${bedChip}</div>`;
+  return `<div class="cal-item" style="--c:${kc};--lc:${c[1]}"><div class="kind">${esc(e.t)}</div><div class="nm">${esc(e.crop)}</div>${ids}<div class="sb">${isCov?'<span class="cal-tag cal-tag-cover">Post-harvest step · not a cash crop</span>':`<span class="loc">${c[2]}</span>`}${esc(e.sub)}</div>${e.flag?`<div class="cal-flag" style="--f:${CAL_FLAG[e.flag]}"><b>${CAL_FLAG_LBL[e.flag]}</b>${esc(e.why)}</div>`:''}${isCov?'':calBedsHTML(e,rows)}</div>`; }
 const CAL_PMODE_TAB={calprop:'prop',calplant:'plant',calharv:'harv',calcover:'cover'};
 function calScreen(){
   if(CAL_PMODE_TAB[ui.pMode]) ui.calTab=CAL_PMODE_TAB[ui.pMode];   /* keep ui.calTab in step with whichever sub-tab navigated here */
   if(!calState.data&&!calState.busy&&!calState.error) loadCalendar();
+  if((ui.calTab||'prop')==='plant') calEnsurePlan();
   const shell=inner=>`<div class="cal"><div class="cal-top"><h2>Production calendars</h2><button class="btn btn-outline cal-noprint" style="width:auto;margin:0" onclick="goBoard()">Close</button></div>${inner}</div>`;
   if(calState.busy&&!calState.data) return shell('<div class="card">Loading calendar…</div>');
   if(calState.error&&!calState.data) return shell(`<div class="card">${esc(calState.error)}<br><button class="btn btn-outline" style="width:auto;margin-top:8px" onclick="calState.error=null;loadCalendar(true)">Retry</button></div>`);
