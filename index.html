@@ -367,6 +367,15 @@ body{margin:0;background:var(--sand);color:var(--ink);font-family:'Archivo',syst
 .irr-bottom{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--paper);font-size:12.5px;}
 .irr-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;border:1px solid var(--line);background:var(--sand);}
 .irr-pill i{width:9px;height:9px;border-radius:50%;background:var(--c);}
+.irr-nav button.irr-nav-row{width:100%;background:none;border:0;font-family:inherit;color:var(--ink);text-align:left;cursor:pointer;border-radius:8px;}
+.irr-nav button.irr-nav-row:hover{background:var(--sand);}
+.irr-nav button.irr-nav-row.on{background:color-mix(in srgb,var(--forest) 12%,var(--paper));font-weight:700;}
+.irr-nav button.irr-nav-row span{display:flex;flex-direction:column;}
+.irr-nav button.irr-nav-row small{font-size:10.5px;color:var(--ink-soft);font-weight:500;}
+.irr-nav .irr-nav-bed{padding-left:22px;font-size:12px;}
+.irr-bedhead{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:4px 0 10px;font-size:12.5px;}
+.irr-bedhead b{font-size:15px;}
+.irr-bedhead span{color:var(--ink-soft);}
 @media (max-width:1100px){.irr-shell{grid-template-columns:1fr;}.irr-nav{position:static;}.irr-side{position:static;max-height:none;}}
 
 .na-col{font-weight:600;font-size:10.5px;color:var(--ink-soft);opacity:.8;margin-left:4px;font-family:ui-monospace,Menlo,Consolas,monospace;}
@@ -6337,7 +6346,24 @@ function irrGoMonth(ym,day){
 }
 function irrNav(n){ const [y,m]=irr.month.split('-').map(Number); irrGoMonth(new Date(Date.UTC(y,m-1+n,1)).toISOString().slice(0,7)); }
 function irrGoToday(){ irrGoMonth(irrToday().slice(0,7),irrToday()); }
-function irrPickDay(d){ irr.day=d; irrWorkers(); render(); }
+function irrPickDay(d){ irr.day=d; irr.bedSel=''; irrWorkers(); render(); }
+function irrMatrixNav_(items){
+  const beds={}; items.forEach(it=>it.beds.forEach(b=>{ beds[b.bedId]=(beds[b.bedId]||0)+1; }));
+  const ids=Object.keys(beds).sort(bbBedCmp), f=irr.bedFocus||'';
+  const blocks={}; ids.forEach(id=>{ const k=String(id).split('-')[0]; (blocks[k]=blocks[k]||[]).push(id); });
+  const rowsHTML=Object.keys(blocks).sort().map(k=>{ const bl=RL_BLOCKS.find(b=>b[0]===k), n=blocks[k].reduce((s,id)=>s+beds[id],0);
+    return `<button class="irr-nav-row ${f===k?'on':''}" onclick="irrBedFocus('${k}')"><span><b>${esc(k)}</b>${bl?`<small>${esc(bl[2])}</small>`:''}</span><b>${n}</b></button>`
+      +blocks[k].map(id=>`<button class="irr-nav-row irr-nav-bed ${f===id?'on':''}" onclick="irrBedFocus('${id}')"><span>${esc(id)}</span><b>${beds[id]}</b></button>`).join(''); }).join('');
+  return `<aside class="irr-nav"><div class="irr-nav-h">Blocks and beds · month</div><button class="irr-nav-row ${!f?'on':''}" onclick="irrBedFocus('')"><span>All beds</span><b>${ids.length}</b></button>${rowsHTML}</aside>`;
+}
+/* Right-hand panel for one bed on one day: that bed's cohorts, the day's zone reservations, and the assignment controls on each card. */
+function irrBedDayHTML(){
+  const bed=irr.bedSel, its=irrDayItems().filter(it=>it.beds.some(b=>b.bedId===bed));
+  const head=`<div class="cal-day-h">${calLong(irr.day)}</div><div class="irr-bedhead"><b>${esc(bed)}</b><span>${its.length} watering${its.length===1?'':'s'} this day</span><button class="dc-mini" onclick="irrPickCell('','${irr.day}')">All beds this day</button></div>`;
+  return head+irrZonePanel(irr.day)+(its.length?its.map(irrCardHTML).join(''):'<div class="card">No watering for this bed on this day.</div>');
+}
+function irrPickCell(bed,d){ irr.day=d; irr.bedSel=bed||''; irrWorkers(); render(); }
+function irrBedFocus(v){ irr.bedFocus=(irr.bedFocus===v)?'':v; render(); }
 function irrWorst(it){ const o=['OVERDUE','DUE','IN_PROGRESS','ASSIGNED','UPCOMING','COMPLETED']; return o.find(s=>it.beds.some(b=>b.status===s))||'UPCOMING'; }
 const irrItemOpen=it=>it.assignable!==false;   // false once the cohort is HarvestReady (irrigation closed)
 const irrAssignable=b=>b.status==='OVERDUE'||b.status==='DUE'||b.status==='UPCOMING';
@@ -6454,7 +6480,9 @@ function irrMatrixHTML(items,dim,t){
   const rows={}, rank=['OVERDUE','DUE','IN_PROGRESS','ASSIGNED','UPCOMING','COMPLETED'];
   items.forEach(it=>it.beds.forEach(b=>{ const r=rows[b.bedId]=rows[b.bedId]||{bed:b.bedId,crop:it.cropName,id:it.cropId,cells:{}}; const o=r.cells[it.date];
     if(!o||rank.indexOf(b.status)<rank.indexOf(o.status)) r.cells[it.date]={status:b.status,worker:b.workerName,depth:it.depthInches}; }));
-  const list=Object.values(rows).sort((a,b)=>bbBedCmp(a.bed,b.bed)); if(!list.length) return '<div class="card">No irrigation is scheduled this month.</div>';
+  const allList=Object.values(rows).sort((a,b)=>bbBedCmp(a.bed,b.bed)); if(!allList.length) return '<div class="card">No irrigation is scheduled this month.</div>';
+  const f=irr.bedFocus||'';
+  const list=f?allList.filter(r=>r.bed===f||String(r.bed).split('-')[0]===f):allList;
   const [y,m]=irr.month.split('-').map(Number);
   const days=Array.from({length:dim},(_,i)=>i+1), iso=n=>`${irr.month}-${String(n).padStart(2,'0')}`;
   const dow=n=>['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(Date.UTC(y,m-1,n)).getUTCDay()];
@@ -6473,10 +6501,10 @@ function irrMatrixHTML(items,dim,t){
       const wk=weekStart(n)?' wk':'';
       if(!c) return `<td class="${wk}"><div class="mx-cell empty"></div></td>`;
       const st=IRR_ST[c.status]||['Scheduled','#6B6B5E'];
-      return `<td class="${wk}"><button class="mx-cell has" style="--c:${st[1]}" onclick="irrPickDay('${iso(n)}')" aria-label="${esc(r.bed+' '+iso(n)+' '+st[0])}" title="${esc(r.bed+' · '+st[0]+(c.worker?' · '+c.worker:'')+(c.depth!=null?' · '+c.depth+' in':''))}"><span class="t">${c.depth!=null?esc(c.depth)+' in':esc(st[0])}</span></button></td>`; }).join('')}<td class="mx-tot">${nW}</td></tr>`;
+      return `<td class="${wk}"><button class="mx-cell has" style="--c:${st[1]}" onclick="irrPickCell('${r.bed}','${iso(n)}')" aria-label="${esc(r.bed+' '+iso(n)+' '+st[0])}" title="${esc(r.bed+' · '+st[0]+(c.worker?' · '+c.worker:'')+(c.depth!=null?' · '+c.depth+' in':''))}"><span class="t">${c.depth!=null?esc(c.depth)+' in':esc(st[0])}</span></button></td>`; }).join('')}<td class="mx-tot">${nW}</td></tr>`;
   });
   const foot=`<tr class="mx-sum"><th class="mx-bed">Waterings per day</th>${days.map(n=>`<td class="${weekStart(n)?'wk':''}">${dayCount[n]||''}</td>`).join('')}<td class="mx-tot"></td></tr>`;
-  return `<div class="mx-wrap"><table class="mx-tbl"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div><div class="cal-note">Rows are grouped by block. Each bed shows its watering count for the month, the bottom row counts waterings per day, and each tile shows the depth in its status colour. Tap a tile to open that day in the panel on the right.</div>`;
+  return `<div class="mx-wrap"><table class="mx-tbl"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div><div class="cal-note">Rows are grouped by block. Each bed shows its watering count for the month, the bottom row counts waterings per day, and each tile shows the depth in its status colour. Click a block or bed on the left to focus it. Tap a tile to open that bed's day in the panel on the right.</div>`;
 }
 function irrToggleDayW(id){ const a=irr.dayWorkers, i=a.indexOf(id); if(i<0) a.push(id); else a.splice(i,1); render(); }
 async function irrAssignAll(){
@@ -7043,11 +7071,11 @@ function irrScreen(){
   const navBar=`<div class="cal-nav"><button onclick="irrNav(-1)" aria-label="Previous month">‹</button><div class="ttl"><b onclick="mpToggle('irr','${irr.month}')" style="cursor:pointer;" title="Pick a month">${mname} \u25BE</b><span>${items.length} irrigation${items.length===1?'':'s'} scheduled${irr.busy?' · updating…':''}</span></div><button onclick="irrNav(1)" aria-label="Next month">›</button><button onclick="mpToggle('irr','${irr.month}')">Month \u25BE</button><button onclick="irrGoToday()">Today</button></div>${mpPanel('irr',irr.month)}
   <div class="irr-tabs seg"><button class="${irr.view==='month'?'active':''}" onclick="irrSetView('month')">Calendar month</button><button class="${irr.view==='matrix'?'active':''}" onclick="irrSetView('matrix')">Bed matrix</button></div>`;
   const common=`<div class="cal-cards">${cards}</div>${empty}${ns}${etBan}${wnHTML}`;
-  const sideBody=irr.day?dayBody:`<div class="irr-side-empty"><b>No date selected</b><span>Select a date on the calendar to open its irrigation workload here: zone valve reservations, shared water volumes, each cohort's beds, workers and assignment controls.</span></div>`;
+  const sideBody=irr.day?((irr.view==='matrix'&&irr.bedSel)?irrBedDayHTML():dayBody):`<div class="irr-side-empty"><b>No date selected</b><span>Select a date on the calendar to open its irrigation workload here: zone valve reservations, shared water volumes, each cohort's beds, workers and assignment controls.</span></div>`;
   if(month){
     const statusRows=Object.entries(IRR_ST).map(([k,[l,c]])=>`<div class="irr-nav-row"><i style="background:${c}"></i><span>${l}</span><b>${mc[k]||0}</b></div>`).join('');
     const catRows=Object.keys(cats).sort().map(c=>`<div class="irr-nav-row"><i style="background:${IRR_CAT[c]||'#6B6B5E'}"></i><span>${esc(c)}</span><b>${cats[c]}</b></div>`).join('')||'<div class="irr-nav-row"><span>No crops this month</span></div>';
-    const nav=`<aside class="irr-nav"><div class="irr-nav-h">Production calendars</div><div class="irr-nav-row on"><span>Irrigation calendar</span></div><div class="irr-nav-h">Irrigation status · month</div>${statusRows}<div class="irr-nav-h">Crop groups · month</div>${catRows}</aside>`;
+    const nav=irr.view==='matrix'?irrMatrixNav_(items):`<aside class="irr-nav"><div class="irr-nav-h">Production calendars</div><div class="irr-nav-row on"><span>Irrigation calendar</span></div><div class="irr-nav-h">Irrigation status · month</div>${statusRows}<div class="irr-nav-h">Crop groups · month</div>${catRows}</aside>`;
     const dayStatus=irr.day?(dayItems.length?Object.entries(IRR_ST).filter(([k])=>dc[k]).map(([k,[l,c]])=>`<span class="irr-pill" style="--c:${c}"><i></i>${l} <b>${dc[k]}</b></span>`).join(''):'<span class="irr-pill">No irrigation this day</span>'):'<span class="irr-pill">Select a date to see its status</span>';
     const bottom=`<div class="irr-bottom"><b>${irr.day?esc(calLong(irr.day)):'Selected day'}</b>${dayStatus}</div>`;
     return shell(`${common}
