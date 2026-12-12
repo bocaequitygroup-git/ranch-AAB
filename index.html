@@ -1015,7 +1015,7 @@ button.vp-busy-btn:disabled{opacity:.82;}
   #app>.wrap>.mapcol,#app>.wrap>.cal,#app>.wrap>.op,#app>.wrap>.leftpanel,#app>.wrap>.panel:not(.closed){overflow:auto;}
   #app>.wrap>.panel:not(.closed){max-height:100%;}
   /* labor screen has no .wrap: its body is the 2nd child */
-  #app>.topbar+div:not(.wrap):not(.ptabs):not(.toolbar):not(.hdrrow):not(.zt-banner){flex:1 1 0;min-height:0;overflow:auto;}
+  #app>.topbar+div:not(.wrap):not(.ptabs):not(.toolbar):not(.hdrrow):not(.zt-banner):not(.demo-strip){flex:1 1 0;min-height:0;overflow:auto;}
 }
 
 /* ---------- Header: one slim row (title left, navigation right) ---------- */
@@ -1147,7 +1147,7 @@ const state = { managerId:null, name:null, role:null, token:null, beds:[], sessi
   pp:{} /* Planting Plan cache, keyed "year|blockId" -> getPlanningContext() result, or {error} */ };
 const YEAR_OPTIONS=[2027,2028,2029,2030]; // selectable years (only 2027 has data so far)
 const ui = { screen:'login', loginErr:'', overlay:'stage', selectedBed:null, tab:'overview', modal:null, modalDraft:{}, toast:'', queueTab:'', focusCohort:null, focusPending:false, generating:false, resetScroll:false, filter:'ALL', year:YEAR_OPTIONS[0], loading:false,
-  pMode:'calendar', pBlock:'B1', pYear:2027, pSelectedCrop:null, pModifying:false, pSelBeds:[], pAdvOpen:false, pEditingRotation:false, pRotDraft:{},
+  pMode:'calprop', pBlock:'B1', pYear:2027, pSelectedCrop:null, pModifying:false, pSelBeds:[], pAdvOpen:false, pEditingRotation:false, pRotDraft:{},
   ppSelectedKey:null /* selected crop group key "cropId|wave" in real Planting Plan mode */, ppSelectedBed:null, ppBedModify:false, ppBedDraftCrop:'', ppBusy:false, ppHistoryOpen:false,
   calTab:'prop', calView:'month', calMonth:null, calDay:null, crSelectedId:null, crFilter:'', bedSearch:'' /* Crop Reference mode: selected crop id, list search text */ };
 const $=(s,r=document)=>r.querySelector(s), esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -5175,7 +5175,7 @@ function lbCsv(){
  * modify-planting-layout / reset-planting-plan / mark-crop-planted / mark-bed-planted / mark-harvest-complete /
  * apply-cover-crop / get-rotation-plan / edit-rotation / approve-rotation) once those exist server-side. */
 const PLAN_TABS=[
-  {k:'calendar',label:'Production Calendar',views:[['calendar','Production calendars'],['irrigation','Irrigation calendar']]},
+  {k:'calendar',label:'Production Calendars',views:[['calprop','Propagation'],['calplant','Planting'],['calharv','First-harvest windows'],['calcover','Cover crops'],['irrigation','Irrigation calendar']]},
   {k:'infra',label:'Infrastructure & Crop Groups',views:[['infra','Block layout'],['rotation','Rotation editor'],['cropref','Crop profile'],['addcrop','Add crop']]},
   {k:'ofo',label:'Operation Planner',views:[['operation','Schedule editor'],['newactivity','Activity reference']]},
   {k:'plan',label:'Bed Planting Plan',views:[['smart','Smart allocation'],['plan','Bed layout'],['sheet','Bed plan sheet']]},
@@ -5258,7 +5258,7 @@ function refreshPlanning(){ const m=ui.pMode;
   if(m==='bedboard'){ bbLoad(true); loadToday(); }
   if(m==='postharvest') loadToday();
   if(m==='assigncohort'){ loadToday(); asg.tried=false; ensureAcLoaded(true); }
-  if(m==='calendar') loadCalendar(true);
+  if(m==='calprop'||m==='calplant'||m==='calharv'||m==='calcover') loadCalendar(true);
   if(m==='irrigation') irrLoad(true);
   if(m==='operation') opReload();
   if(m==='newactivity'){ naLoadId(true); loadToday(); }
@@ -6530,7 +6530,9 @@ function calCSV(){ const rows=[['Date','Event','Crop','Location','Details','Flag
 function calSetView(v){ ui.calView=v; render(); }
 function calItem(e){ const c=CAL_LOC[e.loc], kc=e.flag?CAL_FLAG[e.flag]:CAL_KCOL[e.k];
   return `<div class="cal-item" style="--c:${kc};--lc:${c[1]}"><div class="kind">${esc(e.t)}</div><div class="nm">${esc(e.crop)}</div><div class="sb">${e.k==='cover'||e.k==='coverEnd'?'':`<span class="loc">${c[2]}</span>`}${e.k==='cover'||e.k==='coverEnd'?'<span class="cal-tag cal-tag-cover">Post-harvest step · not a cash crop</span>':''}${calState.missSet&&calState.missSet.has(e.cid+'|'+e.pd)?'<span class="cal-tag">No bed plan yet</span>':''}${esc(e.sub)}</div>${e.flag?`<div class="cal-flag" style="--f:${CAL_FLAG[e.flag]}"><b>${CAL_FLAG_LBL[e.flag]}</b>${esc(e.why)}</div>`:''}</div>`; }
+const CAL_PMODE_TAB={calprop:'prop',calplant:'plant',calharv:'harv',calcover:'cover'};
 function calScreen(){
+  if(CAL_PMODE_TAB[ui.pMode]) ui.calTab=CAL_PMODE_TAB[ui.pMode];   /* keep ui.calTab in step with whichever sub-tab navigated here */
   if(!calState.data&&!calState.busy&&!calState.error) loadCalendar();
   const shell=inner=>`<div class="cal"><div class="cal-top"><h2>Production calendars</h2><button class="btn btn-outline cal-noprint" style="width:auto;margin:0" onclick="goBoard()">Close</button></div>${inner}</div>`;
   if(calState.busy&&!calState.data) return shell('<div class="card">Loading calendar…</div>');
@@ -6542,7 +6544,7 @@ function calScreen(){
   const [y,m]=ui.calMonth.split('-').map(Number), mname=new Date(Date.UTC(y,m-1,1)).toLocaleDateString('en-US',{month:'long',year:'numeric',timeZone:'UTC'});
   const inMonth=all.filter(e=>e.d.slice(0,7)===ui.calMonth), by={}; inMonth.forEach(e=>(by[e.d]=by[e.d]||[]).push(e));
   const cards=[['prop','Propagation','Next: '+nextOf('prop')],['plant','Planting',n7+' in next 7 days'],['harv','Harvest','Next: '+nextOf('harv')],['cover','Cover crops','Next: '+nextOf('cover')]]
-    .map(([k,l,v])=>`<button class="cal-card ${tab===k?'active':''}" style="--c:${CAL_TABCOL[k]}" onclick="calSetTab('${k}')"><div class="k">${l}</div><div class="v">${v}</div></button>`).join('');
+    .map(([k,l,v])=>`<button class="cal-card ${tab===k?'active':''}" style="--c:${CAL_TABCOL[k]}" onclick="setPMode('cal${k}')"><div class="k">${l}</div><div class="v">${v}</div></button>`).join('');
   const lead=tab==='harv'?'windows opening':tab==='prop'?'propagation starts':tab==='cover'?'cover crop windows opening':'plantings', starts=inMonth.filter(e=>e.k!=='close'&&e.k!=='coverEnd'), nOpen=starts.length;
   // Insight line: how many crops have 2+ events of the main kind in this month
   const perCrop={}; starts.forEach(e=>perCrop[e.crop]=(perCrop[e.crop]||0)+1);
@@ -7384,7 +7386,7 @@ function planToolbarControls(){
   const yr=`<select onchange="setPYear(this.value)" aria-label="Year">${PLAN_YEARS.map(y=>`<option value="${y}" ${y===ui.pYear?'selected':''}>${y}</option>`).join('')}</select>`;
   const blk=`<select onchange="setPBlock(this.value)" aria-label="Block">${PLAN_BLOCKS.map(b=>`<option value="${b}" ${b===ui.pBlock?'selected':''}>${esc(BLOCK_LABELS[b])}</option>`).join('')}</select>`;
   const refresh='';   /* Refresh now lives in the top bar */
-  if(m==='addcrop'||m==='calendar'||m==='irrigation'||m==='operation'||m==='sheet'||m==='newactivity') return '';
+  if(m==='addcrop'||m==='calprop'||m==='calplant'||m==='calharv'||m==='calcover'||m==='irrigation'||m==='operation'||m==='sheet'||m==='newactivity') return '';
   if(m==='cohorts') return yr;
   if(m==='cropref') return `<input id="cr-search" placeholder="Search crops…" value="${esc(ui.crFilter)}" oninput="setCrFilter(this.value)" style="min-width:180px;">`;
   if(m==='infra'||m==='smart') return yr+refresh;
@@ -9837,7 +9839,7 @@ function planningScreen(){
     ui.pMode==='cover' ? planLayout(blockListHTML(), planBedGridSVG('cover'), planLegend('cover'), coverProfile()) :
     ui.pMode==='cropref' ? cropRefLayout(cropRefListHTML(), cropRefProfile()) :
     ui.pMode==='addcrop' ? addCropScreen() :
-    ui.pMode==='calendar' ? calScreen() :
+    ui.pMode==='calprop'||ui.pMode==='calplant'||ui.pMode==='calharv'||ui.pMode==='calcover' ? calScreen() :
     ui.pMode==='irrigation' ? irrScreen() :
     ui.pMode==='operation' ? opScreen() :
     ui.pMode==='newactivity' ? newActivityScreen() :
@@ -11087,7 +11089,7 @@ async function mockBackend(action, p){
   function refreshVisible(force){
     if(!state.token||ui.screen!=='planning'||editing()) return;
     const m=ui.pMode, Y=ui.pYear, B=ui.pBlock;
-    if(m==='calendar') quiet('cal',90000,function(){ return loadCalendar(true); },force);
+    if(m==='calprop'||m==='calplant'||m==='calharv'||m==='calcover') quiet('cal',90000,function(){ return loadCalendar(true); },force);
     else if(m==='irrigation') quiet('irr',60000,function(){ return irrLoad(true); },force);
     else if(m==='infra') quiet('inf'+Y,45000,function(){ return infraLoad(true); },force);
     else if(m==='rotation') quiet('rot',30000,function(){ return loadRotationPlan(); },force);
