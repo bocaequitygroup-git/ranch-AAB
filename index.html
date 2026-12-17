@@ -9012,7 +9012,7 @@ function urgAlarmHTML(){
 /* The neighborhood view: every bed in the chosen block, so the manager sees what is already planted nearby before
  * picking. AVAILABLE beds are selectable (click to add/remove); anything else is shown for context only, greyed out. */
 function urgBedPickerHTML(r,i){
-  if(!r.block) return `<div class="note" style="margin:4px 0 8px;">Choose a block above to browse its beds and pick one for each wave.</div>`;
+  if(!r.block) return `<div class="note" style="margin:4px 0 8px;">Step 3: choose a block above first — its beds will appear here for you to pick from.</div>`;
   const needed=urgNeeded(r), got=r.beds.length;
   const loaded=!!(bb.data[r.block]&&bb.data[r.block].beds);
   if(urg.blockBusy===r.block && !loaded) return `<div class="note" style="margin:4px 0 8px;">Loading beds in ${esc(r.block)}…</div>`;
@@ -9058,12 +9058,12 @@ function urgRowHTML(r,i){
     <div><label>Planting date</label><input type="date" value="${esc(r.date)}" min="${esc(todayISO())}" onchange="urgSet(${i},'date',this.value)"></div>
     <div><label>Waves</label><input type="number" min="1" max="${(urg.opts&&urg.opts.maxWaves)||12}" value="${esc(r.waves)}" onchange="urgSet(${i},'waves',this.value)"></div>
     <div><label>Beds/wave</label><input type="number" min="1" max="55" value="${esc(r.bedsPerWave)}" onchange="urgSet(${i},'bedsPerWave',this.value)"></div>
-    <div><label>Block</label><select onchange="urgSet(${i},'block',this.value)"><option value="">Choose block…</option>${['B1','B2','B3','B4'].map(b=>`<option value="${b}" ${r.block===b?'selected':''}>Block ${b.slice(1)}</option>`).join('')}</select></div>
+    <div><label>Block (step 2)</label><select onchange="urgSet(${i},'block',this.value)"><option value="">Choose block…</option>${['B1','B2','B3','B4'].map(b=>`<option value="${b}" ${r.block===b?'selected':''}>Block ${b.slice(1)}</option>`).join('')}</select></div>
     <div><button class="btn btn-ghost" style="width:auto;margin:0;" title="Remove" onclick="urgDelRow(${i})">✕</button></div>
   </div>
   ${urgPlannedClient_(r)?`<div class="note" style="margin:-4px 0 6px;">Planned DOB (first day of the crop's allowable window, from Open Field Operation): <b>${esc(urgPlannedClient_(r))}</b></div>`:''}
   ${urgBedPickerHTML(r,i)}
-  ${incomplete?`<div class="note" style="margin:-4px 0 8px;color:#9C1C13;">Pick ${needed-r.beds.length} more bed${needed-r.beds.length===1?'':'s'} in ${esc(r.block)} before checking.</div>`:''}
+  ${incomplete?`<div class="note" style="margin:-4px 0 8px;color:#9C1C13;">Step 3: pick ${needed-r.beds.length} more bed${needed-r.beds.length===1?'':'s'} in ${esc(r.block)} before you can check (step 4).</div>`:''}
   ${err.length?`<div class="notice" style="margin:-4px 0 8px;">${err.map(esc).join('<br>')}</div>`:''}`;
 }
 function urgResultHTML(){
@@ -9673,19 +9673,26 @@ function urgentModal(){
   if(urg.optsErr) return `<h2 style="font-size:15px;">Shortfall crop</h2><div class="notice">${esc(urg.optsErr)}</div><button class="btn btn-ghost" onclick="closeModal()">Close</button>`;
   return `${urgAlarmHTML()}
   <h2 style="font-size:15px;">Shortfall crop</h2>
-  <p style="font-size:12.5px;color:var(--ink-soft);margin-top:0;">For unexpected demand. Choose the crop, planting date and number of waves, then pick the block and the exact bed(s) to use - every bed in the block is shown so you can see what is already planted nearby before you pick. The system checks the Oregon window and confirms your chosen bed(s) are free and verified ready. Nothing is created until you press Create.</p>
+  <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 6px;">For unexpected demand — more of a crop than the normal season plan gives you.</p>
+  <ol style="font-size:12.5px;color:var(--ink-soft);margin:0 0 10px 18px;padding:0;">
+    <li style="margin-bottom:3px;"><b>Fill in the crop</b> — pick the crop, planting date, how many waves, and beds needed per wave.</li>
+    <li style="margin-bottom:3px;"><b>Choose a block</b> from the dropdown — this unlocks the bed picker below it.</li>
+    <li style="margin-bottom:3px;"><b>Pick the bed(s)</b> to use in that block — every bed is shown, so you can see what's already planted nearby before you choose.</li>
+    <li style="margin-bottom:3px;"><b>Press "Check window and beds"</b> — the system confirms the Oregon planting window and that your chosen bed(s) are free and verified ready.</li>
+    <li><b>Press "Create shortfall crop"</b> to finish. Nothing is created until this last step.</li>
+  </ol>
   ${urg.rows.map(urgRowHTML).join('')}
   <button class="btn btn-outline" style="width:auto;" onclick="urgAddRow()">+ Add another crop</button>
   <div class="field" style="margin-top:10px;"><label>Why is this needed? (optional, saved on every cohort)</label><input type="text" maxlength="300" value="${esc(urg.reason)}" placeholder="e.g. Restaurant order for 300 kg of kale" onchange="urg.reason=this.value"></div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;">
-    <button class="btn btn-primary" ${urg.busy||!rowsReady?'disabled':''} title="${rowsReady?'':'Pick a block and the needed bed(s) for every crop first'}" onclick="urgCheck()">${urg.busy&&!urg.res?'Checking…':'Check window and beds'}</button>
+    <button class="btn btn-primary" ${urg.busy||!rowsReady?'disabled':''} title="${rowsReady?'':'Step 4 is locked until every crop above has a block and all its beds picked (steps 1-3)'}" onclick="urgCheck()">${urg.busy&&!urg.res?'Checking…':'Check window and beds (step 4)'}</button>
     <button class="btn btn-ghost" onclick="closeModal()">${urg.done?'Close':'Cancel'}</button>
   </div>
   ${urg.noBed?urgNoBedHTML():''}${urg.err&&!urg.noBed?`<div class="notice" style="margin-top:8px;">${esc(urg.err)}</div>`:''}
   <div style="margin-top:10px;">${urgResultHTML()}</div>
   ${r&&r.dryRun&&r.summary&&r.summary.outOfWindow&&r.summary.placed?`<label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;margin:8px 0;color:#9C1C13;"><input type="checkbox" ${urg.confirmOut?'checked':''} onchange="urg.confirmOut=this.checked;render()"> I understand ${r.summary.outOfWindow} wave(s) are outside the Oregon allowable window and I want to plant them anyway.</label>`:''}
   ${urg.done?`<div class="note" style="color:#1E6B2E;">Created. Each bed is reserved. When the crop is in the ground, use Verify planting on that bed.</div><div style="margin-top:8px;"><button class="btn btn-primary" style="width:auto;" onclick="closeModal()">OK</button></div>`
-    :(r&&r.dryRun?`<button class="btn btn-primary" ${canCreate&&!urg.busy?'':'disabled'} onclick="urgCreate()">${urg.busy?'Creating…':`Create shortfall crop (${r.summary?r.summary.placed:0} wave${r.summary&&r.summary.placed===1?'':'s'})`}</button>`:'')}`;
+    :(r&&r.dryRun?`<button class="btn btn-primary" ${canCreate&&!urg.busy?'':'disabled'} onclick="urgCreate()">${urg.busy?'Creating…':`Create shortfall crop — step 5 (${r.summary?r.summary.placed:0} wave${r.summary&&r.summary.placed===1?'':'s'})`}</button>`:'')}`;
 }
 
 /* ---- Tab: Post-Harvest & Cover Crop ----
