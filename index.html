@@ -561,6 +561,7 @@ table.rotmatrix th,table.rotmatrix td{border-bottom:1px solid var(--line);}
 .ta-win{position:relative;background:var(--paper);color:var(--ink);border-radius:12px;width:min(560px,100%);max-height:86vh;overflow:auto;padding:14px 16px;box-shadow:0 14px 40px rgba(0,0,0,.35);}
 .ta-win-x{position:absolute;top:8px;right:10px;background:none;border:0;font-size:22px;line-height:1;cursor:pointer;color:var(--ink-soft);}
 .ta-float{position:fixed;right:16px;bottom:16px;z-index:8000;background:var(--forest);color:#fff;border:0;border-radius:999px;padding:9px 14px;font-weight:700;font-size:13px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.25);}
+.ta-win .ta-head{padding-right:28px;}
 .dp-crew{max-height:132px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:2px 4px;}
 .dp-pick{width:100%;font-family:inherit;font-size:13px;font-weight:600;padding:9px 8px;border:1.5px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);margin-bottom:4px;}
 .dp-tools{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px;} .dp-tools button{border:1.5px solid var(--line);background:var(--paper);color:var(--forest);font-family:inherit;font-size:11.5px;font-weight:700;border-radius:8px;padding:5px 9px;cursor:pointer;}
@@ -2532,13 +2533,18 @@ function todayActivityBody(){
 }
 /* The window. Rendered by render() on every screen after login, so it appears right after the first data load. */
 function taWindowHTML(){
-  if(!ui.taOpen || ui.screen==='login') return '';
+  if(!ui.taOpen || ui.screen==='login' || ui.screen==='board') return '';
   return `<div class="ta-overlay" onclick="if(event.target===this)taClose()"><div class="ta-win" role="dialog" aria-label="Today's activity"><button class="ta-win-x" onclick="taClose()" aria-label="Close">\u00d7</button>${todayActivityBody()}</div></div>`;
 }
 /* Shown only while the window is closed, so it can be reopened. */
 function taFloatHTML(){
-  if(ui.taOpen || ui.screen==='login' || !((state.sessions||[]).length||state.beds.length)) return '';
+  if(ui.taOpen || ui.screen==='login' || ui.screen==='board' || !((state.sessions||[]).length||state.beds.length)) return '';
   return `<button class="ta-float" onclick="taOpenWin()">Today's activity \u00b7 ${taRunningList().length} active \u00b7 ${taAssigned().length} to start</button>`;
+}
+/* Inline panel on the Daily Board (same place as gh_ranch_aab). Empty until the first data load. */
+function taInlinePanel(){
+  if(!state.beds.length && !(state.sessions||[]).length) return '';
+  return `<div class="ta-panel">${todayActivityBody()}</div>`;
 }
 /* Ticks the running clocks once a second without re-rendering the page. */
 function taTick(){
@@ -2569,6 +2575,7 @@ function boardScreen(){
         </div>
         <select onchange="setYear(this.value)" aria-label="Planning year">${YEAR_OPTIONS.map(y=>`<option value="${y}" ${y===ui.year?'selected':''}>${y}</option>`).join('')}</select>
       </div>
+      ${taInlinePanel()}
       <div class="hdrrow">${assignStrip()}${filterBar()}</div>
       ${bedSearchResults()}
       <div class="hdrrow hdrinfo"><div class="legend">${legendHTML()}</div>${noticeStrip()}</div>
