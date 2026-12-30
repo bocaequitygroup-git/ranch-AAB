@@ -540,6 +540,22 @@ table.rotmatrix th,table.rotmatrix td{border-bottom:1px solid var(--line);}
 .dp-hd{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;font-size:12.5px;} .dp-hd .loc{color:var(--ink-soft);font-size:11.5px;}
 .dp-box{border:1px solid var(--line);border-radius:10px;padding:9px 10px;margin-bottom:12px;background:var(--paper);}
 .dp-box>.t{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--forest);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:6px;}
+.ta-panel{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0 12px;background:var(--paper);}
+.ta-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:4px;}
+.ta-h{font-weight:800;font-size:14px;color:var(--ink);}
+.ta-counts{font-size:12px;color:var(--ink-soft);}
+.ta-sec{font-size:13px;font-weight:700;color:var(--forest);margin:8px 0 2px;}
+.ta-asg-h{color:#B26A00;}
+.ta-row{padding:8px 0;border-top:1px solid var(--line);}
+.ta-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;}
+.ta-title{font-weight:700;font-size:13.5px;}
+.ta-sub{font-size:12px;color:var(--ink-soft);margin-top:2px;}
+.ta-bed{background:none;border:0;padding:0;font:inherit;color:var(--forest);text-decoration:underline;cursor:pointer;}
+.ta-time{font-size:13px;margin-top:4px;}
+.ta-clock{font-family:ui-monospace,Menlo,Consolas,monospace;color:#1E5AA8;}
+.ta-bud{color:var(--ink-soft);}
+.ta-over{color:#B3261E;font-weight:700;}
+.ta-empty{font-size:12.5px;color:var(--ink-soft);padding:4px 0;}
 .dp-crew{max-height:132px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:2px 4px;}
 .dp-pick{width:100%;font-family:inherit;font-size:13px;font-weight:600;padding:9px 8px;border:1.5px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);margin-bottom:4px;}
 .dp-tools{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px;} .dp-tools button{border:1.5px solid var(--line);background:var(--paper);color:var(--forest);font-family:inherit;font-size:11.5px;font-weight:700;border-radius:8px;padding:5px 9px;cursor:pointer;}
@@ -1290,7 +1306,7 @@ async function fetchTodayView(){
   const t0=Date.now();
   const d=await apiCall('get-manager-today-view', {}, 60000);
   if(d && d.timings) console.log('[today-view] round trip '+(Date.now()-t0)+' ms; server stages (ms):', d.timings);
-  return d||{};
+  const out=d||{}; out.clientAt=t0; return out;
 }
 function applyTodayView(d,skipReview){
   state.beds = d.beds||[]; state.sessions=d.sessions||[]; state.exceptions=d.exceptions||[];
@@ -1298,7 +1314,7 @@ function applyTodayView(d,skipReview){
   state.harvestReady=d.harvestReady||[]; state.queueByBed=d.queueByBed||{}; state.workers=d.workers||[];
   state.activityCatalog=d.activityCatalog||[]; state.overrides=d.overrides||[];
   state.todayById={}; state.beds.forEach(b=>{ state.todayById[b.id]=b; });
-  state.todayError=''; state.lastSync=new Date();
+  state.todayError=''; state.lastSync=new Date(); state.todayAt=(d&&d.clientAt)||Date.now();
   if(!skipReview&&!_loadRun) rbLoad(false);   /* review board: at most once per 20 s; during a full load it waits until the main data is in (see loadTodayOnce) */
 }
 /* Irrigation calendar advisory. The server (start-session calendarAdvisory; start-sessions / assign-irrigation advisories[]) creates the task and reports
@@ -2455,6 +2471,62 @@ function loginScreen(){
   </div>`;
 }
 
+/* ============ TODAY'S ACTIVITY (Daily Board, above the bed map) ============
+ * Same panel as gh_ranch_aab. Running sessions show a live clock; tasks dispatched for today that have not started are listed below.
+ * Source: state.sessions from get-manager-today-view (no extra request).
+ * Time taken: the server sends workedMs (Start to the read, minus paused time). This page adds the time since the read while the
+ * session is not PAUSED, so the clock keeps moving between refreshes and stops when the worker pauses. Falls back to the Start tap time
+ * when the server sends no workedMs.
+ * Budget: s.budgetMinutes from the server (LaborBudget.gs laborBudgetSessionMinutes_). null -> "budget not set". Nothing is calculated here. */
+function taDay(v){ if(!v) return ''; if(/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return String(v); const d=new Date(v); if(isNaN(d.getTime())) return ''; return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function taHMS(ms){ const t=Math.max(0,Math.floor(ms/1000)), p=n=>String(n).padStart(2,'0'); return p(Math.floor(t/3600))+':'+p(Math.floor(t%3600/60))+':'+p(t%60); }
+function taBudget(s){ const b=Number(s.budgetMinutes); return (s.budgetMinutes!=null&&isFinite(b)&&b>0)?b:null; }
+function taRunning(s){ return ['ACTIVE','PAUSED','EXCEPTION'].includes(String(s.status||'').toUpperCase()); }
+function taPaused(s){ return String(s.status||'').toUpperCase()==='PAUSED'; }
+function taState(s){ const k=String(s.status||'').toUpperCase(); return k==='PAUSED'?['Paused','chip-warn']:k==='EXCEPTION'?['Exception','chip-danger']:['Running','chip-ok']; }
+/* { base: worked ms as read, at: the moment that figure was read on this page } or null when there is no start time. */
+function taBase(s,now){
+  if(s.workedMs!=null && isFinite(Number(s.workedMs))) return { base:Number(s.workedMs), at:Number(state.todayAt)||now };
+  const start=Date.parse(s.startTime); return isNaN(start)?null:{ base:now-start, at:now };
+}
+function taNowMs(s,b,now){ return b.base+(taPaused(s)?0:Math.max(0,now-b.at)); }
+function taOverMs(ms,bud){ if(bud==null||ms==null) return 0; const m=ms/60000; return m>bud?Math.floor(m-bud):0; }
+function todayActivityPanel(){
+  if(!state.beds.length && !(state.sessions||[]).length) return '';
+  const today=todayISO(), all=state.sessions||[], now=Date.now();
+  const live=all.filter(taRunning).sort((a,b)=>(Date.parse(a.startTime)||0)-(Date.parse(b.startTime)||0));
+  const asg=all.filter(s=>String(s.status||'').toUpperCase()==='ASSIGNED' && taDay(s.scheduledDate||s.assignedTime)===today);
+  const who=s=>esc(s.workerName||s.workerId||'Unassigned');
+  const bedBtn=s=>`<button class="ta-bed" onclick="selectBed('${esc(s.bedId)}')">${esc(s.bedId)}</button>`;
+  const runRow=s=>{
+    const st=taState(s), bud=taBudget(s), b=taBase(s,now), ms=b?taNowMs(s,b,now):null, over=taOverMs(ms,bud);
+    const day=taDay(s.scheduledDate||s.startTime||s.assignedTime)||today;
+    const attrs=b?` data-base="${b.base}" data-at="${b.at}" data-paused="${taPaused(s)?1:0}"`:'';
+    return `<div class="ta-row"${attrs} data-bud="${bud==null?'':bud}">
+      <div class="ta-top"><div class="ta-title">${esc(actLabel(s.activity,s))}</div><span class="chip ${st[1]}">${st[0]}</span></div>
+      <div class="ta-sub">${bedBtn(s)} · ${who(s)} · ${esc(day)}</div>
+      <div class="ta-time">Time taken <b class="ta-clock">${ms==null?'\u2014':taHMS(ms)}</b> <span class="ta-bud">· ${bud==null?'budget not set':'budget '+bud+' min'}</span> <span class="ta-over">${over>0?'Over budget by '+over+' min':''}</span></div>
+    </div>`;
+  };
+  const asgRow=s=>`<div class="ta-row"><div class="ta-top"><div class="ta-title">${esc(actLabel(s.activity,s))}</div><span class="chip chip-warn">Assigned</span></div>
+      <div class="ta-sub">${bedBtn(s)} · ${who(s)} · ${esc(taDay(s.scheduledDate||s.assignedTime))}</div></div>`;
+  const liveBlock=live.length?`<div class="ta-sec">\u25BC Active sessions (${live.length})</div>${live.map(runRow).join('')}`:`<div class="ta-empty">No session is running right now.</div>`;
+  const asgBlock=asg.length?`<div class="ta-sec ta-asg-h">\u25BC Assigned, not yet started (${asg.length})</div>${asg.map(asgRow).join('')}`:'';
+  return `<div class="ta-panel"><div class="ta-head"><span class="ta-h">Today's activity</span><span class="ta-counts">${live.length} active \u00b7 ${asg.length} assigned, not started</span></div>${liveBlock}${asgBlock}</div>`;
+}
+/* Ticks the running clocks once a second without re-rendering the page. */
+function taTick(){
+  const now=Date.now();
+  document.querySelectorAll('.ta-row[data-base]').forEach(row=>{
+    const base=Number(row.getAttribute('data-base')), at=Number(row.getAttribute('data-at')), paused=row.getAttribute('data-paused')==='1';
+    if(!isFinite(base)||!isFinite(at)) return;
+    const ms=base+(paused?0:Math.max(0,now-at));
+    const clock=row.querySelector('.ta-clock'); if(clock) clock.textContent=taHMS(ms);
+    const db=row.getAttribute('data-bud'), bud=(db===null||db==='')?null:Number(db);
+    const over=row.querySelector('.ta-over'); if(over){ const o=taOverMs(ms,bud); over.textContent=o>0?'Over budget by '+o+' min':''; }
+  });
+}
+setInterval(taTick,1000);
 function boardScreen(){
   return `
   ${IS_DEMO?`<div class="demo-strip">Demo mode with generated sample data. Set WEB_APP_URL to connect to your live backend.</div>`:''}
@@ -2471,6 +2543,7 @@ function boardScreen(){
         </div>
         <select onchange="setYear(this.value)" aria-label="Planning year">${YEAR_OPTIONS.map(y=>`<option value="${y}" ${y===ui.year?'selected':''}>${y}</option>`).join('')}</select>
       </div>
+      ${todayActivityPanel()}
       <div class="hdrrow">${assignStrip()}${filterBar()}</div>
       ${bedSearchResults()}
       <div class="hdrrow hdrinfo"><div class="legend">${legendHTML()}</div>${noticeStrip()}</div>
